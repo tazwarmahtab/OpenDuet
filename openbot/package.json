@@ -18,7 +18,7 @@
     "format": "bunx biome format --write .",
     "format:check": "bunx biome format .",
     "lint": "bunx biome lint --error-on-warnings .",
-    "test": "bun test",
+    "test": "NODE_USE_ENV_PROXY=0 bun test",
     "typecheck": "bun run --filter '*' typecheck",
     "typecheck:tests": "bun scripts/typecheck-tests.ts",
     "test:ci": "bun scripts/test-ci.ts",

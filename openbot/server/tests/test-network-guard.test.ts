@@ -273,8 +273,17 @@ describe("the test network guard lets the suite reach what the suite owns", () =
     try {
       const { outcome, refused } = await plant(
         () =>
-          new Promise<void>((_resolve, reject) => {
-            net.connect(5432, "db.openbot.home.arpa").on("error", reject);
+          new Promise<void>((resolve, reject) => {
+            const socket = net
+              .connect(5432, "db.openbot.home.arpa")
+              .on("error", reject);
+            // The guard refuses synchronously at connect(), so a short pending wait
+            // proves the same allowance without depending on how fast this
+            // machine's resolver gives up on a name that never resolves.
+            setTimeout(() => {
+              socket.destroy();
+              resolve();
+            }, 200);
           }),
       );
 

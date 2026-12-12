@@ -301,7 +301,9 @@ test("a sign-in tab that only reads closed keeps the wait until this tab has the
       expect(view.queryByText("Waiting for Gmail…")).toBeNull(),
     );
   });
-});
+  // The 1.5s hold above plus the poll that ends the wait runs ~4.7s alone, so the default 5s
+  // budget times out under suite load even though the behaviour is right.
+}, 10_000);
 
 test("a Reconnect on the owner's account offers nothing: only the owner can reconnect it", async () => {
   const { view } = mounted(

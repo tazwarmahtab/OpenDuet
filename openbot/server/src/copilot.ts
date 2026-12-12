@@ -1,5 +1,6 @@
 import type { Message, RunAgentInput } from "@ag-ui/client";
 import { type AbstractAgent, HttpAgent } from "@ag-ui/client";
+import { createOpenAI } from "@ai-sdk/openai";
 import type { BuiltInAgentConfiguration } from "@copilotkit/runtime/v2";
 import {
   type CopilotKitIntelligence,
@@ -29,6 +30,7 @@ import {
   CoworkerUnavailableError,
 } from "./agents/agent-resolver";
 import {
+  type PlanLanguageModel,
   PlanModel,
   type PlanModelConfig,
   planModelForEnvironment,
@@ -259,6 +261,183 @@ export function runtimeModelForEnvironment(
   };
 }
 
+/**
+ * The model a built-in Bot runs, in the form the runtime should receive it.
+ *
+ * Handed a spec string, the runtime's `resolveModel` builds an OpenAI model through
+ * `createOpenAI({ baseURL })(model)`, which in the AI SDK is a Responses API model. That is
+ * right for OpenAI itself and wrong for every other host that speaks the OpenAI wire:
+ * Google's compatible endpoint, where this deployment points `OPENAI_BASE_URL`, serves
+ * `/chat/completions` only and answers `/responses` with a 404, so a tenant Bot pointed at
+ * it could never answer. When the provider is OpenAI and the base URL names a non-OpenAI
+ * host, build the model here in the Chat Completions shape instead — the same call the
+ * framework Bots' harness makes for the same situation (`agent-mastra`'s `buildModel`) —
+ * and hand the runtime a built model, which its resolver passes through untouched.
+ * OpenAI's own endpoint, an unset base URL, and every Anthropic configuration keep the
+ * spec string and the runtime's default resolution, exactly as before.
+ */
+export function builtInModelForEnvironment(
+  model: RuntimeModel,
+  apiKey: string | null,
+  environment: Record<string, string | undefined> = process.env,
+): string | PlanLanguageModel {
+  const spec = `${model.provider}/${model.defaultModel}`;
+  if (model.provider !== "openai") return spec;
+  const baseURL = environment.OPENAI_BASE_URL?.trim();
+  if (!baseURL) return spec;
+  if (baseURL.replace(/\/+$/, "") === "https://api.openai.com/v1") return spec;
+  return createOpenAI({
+    baseURL,
+    apiKey: apiKey ?? undefined,
+    fetch: withEndpointRepairs(fetch),
+  }).chat(model.defaultModel) as PlanLanguageModel;
+}
+
+/**
+ * A fetch that repairs the two ways Google's compatible endpoint breaks the OpenAI
+ * contract the AI SDK validates and round-trips against:
+ *
+ * - Its streamed tool-call deltas carry no `index`, which the chat chunk schema
+ *   requires (`choices[].delta.tool_calls[].index` must be a number), so the first
+ *   tool call of a run failed type validation and the run died before the tool could
+ *   execute. A delta's position in its own array is the index OpenAI would have sent
+ *   — a streamed call's deltas arrive one entry per chunk — so the repair writes that
+ *   position in as the event stream passes.
+ * - Its tool calls carry a Gemini thought signature
+ *   (`extra_content.google.thought_signature`), which Google then requires back on
+ *   the function-call parts of the next request, answering 400 without it, and the AI
+ *   SDK does not know to keep it. The repair remembers each signature under its tool
+ *   call's id — the id the SDK itself round-trips — and writes it back onto that call
+ *   in later requests through this same fetch.
+ *
+ * Only `text/event-stream` response bodies are touched, a body is re-serialized only
+ * when it actually changed, and everything else passes through byte for byte.
+ */
+function withEndpointRepairs(fetchImpl: typeof fetch): typeof fetch {
+  const thoughtSignatures = new Map<string, string>();
+  const repairedFetch = async (
+    input: Parameters<typeof fetch>[0],
+    init?: Parameters<typeof fetch>[1],
+  ) => {
+    const response = await fetchImpl(
+      input,
+      repairRequest(init, thoughtSignatures),
+    );
+    const contentType = response.headers.get("content-type") ?? "";
+    if (!response.body || !contentType.includes("text/event-stream")) {
+      return response;
+    }
+    const decoder = new TextDecoder();
+    const encoder = new TextEncoder();
+    let buffer = "";
+    const repair = (event: string): string =>
+      event
+        .split("\n")
+        .map((line) => {
+          if (!line.startsWith("data:")) return line;
+          const payload = line.slice("data:".length).trim();
+          if (!payload || payload === "[DONE]") return line;
+          let chunk: {
+            choices?: {
+              delta?: {
+                tool_calls?: {
+                  index?: unknown;
+                  id?: string;
+                  extra_content?: {
+                    google?: { thought_signature?: unknown };
+                  };
+                }[];
+              };
+            }[];
+          };
+          try {
+            chunk = JSON.parse(payload);
+          } catch {
+            return line;
+          }
+          let changed = false;
+          for (const choice of chunk.choices ?? []) {
+            (choice.delta?.tool_calls ?? []).forEach((toolCall, index) => {
+              if (typeof toolCall.index !== "number") {
+                toolCall.index = index;
+                changed = true;
+              }
+              const thoughtSignature =
+                toolCall.extra_content?.google?.thought_signature;
+              if (toolCall.id && typeof thoughtSignature === "string") {
+                thoughtSignatures.set(toolCall.id, thoughtSignature);
+              }
+            });
+          }
+          return changed ? `data: ${JSON.stringify(chunk)}` : line;
+        })
+        .join("\n");
+    const stream = response.body.pipeThrough(
+      new TransformStream<Uint8Array, Uint8Array>({
+        transform(part, controller) {
+          buffer += decoder.decode(part, { stream: true });
+          const events = buffer.split("\n\n");
+          buffer = events.pop() ?? "";
+          for (const event of events) {
+            controller.enqueue(encoder.encode(`${repair(event)}\n\n`));
+          }
+        },
+        flush(controller) {
+          if (buffer) controller.enqueue(encoder.encode(repair(buffer)));
+        },
+      }),
+    );
+    const headers = new Headers(response.headers);
+    headers.delete("content-length");
+    return new Response(stream, {
+      status: response.status,
+      statusText: response.statusText,
+      headers,
+    });
+  };
+  // Bun's `typeof fetch` carries `preconnect`; preserve the wrapped fetch's.
+  return Object.assign(repairedFetch, { preconnect: fetchImpl.preconnect });
+}
+
+/**
+ * The request half of `withEndpointRepairs`: write each remembered thought signature
+ * back onto the tool call it belongs to, keyed by the id the SDK round-trips. Bodies
+ * that are not JSON message lists, and requests naming no remembered call, pass
+ * through untouched.
+ */
+function repairRequest(
+  init: RequestInit | undefined,
+  thoughtSignatures: Map<string, string>,
+): RequestInit | undefined {
+  if (!init || typeof init.body !== "string" || thoughtSignatures.size === 0) {
+    return init;
+  }
+  let body: {
+    messages?: {
+      tool_calls?: { id?: string; extra_content?: unknown }[];
+    }[];
+  };
+  try {
+    body = JSON.parse(init.body);
+  } catch {
+    return init;
+  }
+  let changed = false;
+  for (const message of body.messages ?? []) {
+    for (const toolCall of message.tool_calls ?? []) {
+      if (!toolCall.id || toolCall.extra_content) continue;
+      const thoughtSignature = thoughtSignatures.get(toolCall.id);
+      if (thoughtSignature) {
+        toolCall.extra_content = {
+          google: { thought_signature: thoughtSignature },
+        };
+        changed = true;
+      }
+    }
+  }
+  return changed ? { ...init, body: JSON.stringify(body) } : init;
+}
+
 type RuntimeAgentRow = {
   id: string;
   name: string;
@@ -433,10 +612,10 @@ export function builtInAgentConfiguration(
     model:
       allTools.length > 0
         ? endingTurns(
-            planModel ?? `${model.provider}/${model.defaultModel}`,
+            planModel ?? builtInModelForEnvironment(model, apiKey),
             apiKey ?? undefined,
           )
-        : (planModel ?? `${model.provider}/${model.defaultModel}`),
+        : (planModel ?? builtInModelForEnvironment(model, apiKey)),
     /*
      * The package's role, then the person's own standing instructions, then what this Bot actually
      * holds, then the computer.

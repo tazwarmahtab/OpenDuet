@@ -24,13 +24,12 @@ import type { TurnRunner } from "@openbot/toolkit/run-turn";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { createAgentProfileStore } from "../src/agents/profile-store";
 import type { AgentActor } from "../src/agents/profile-types";
+import { createPersonResponseTick } from "../src/approvals/person-response-sweep";
 import {
   createApprovalQuestions,
   type PersonQuestion,
   questionResponseMessage,
 } from "../src/approvals/questions";
-import { createPersonResponseTick } from "../src/approvals/person-response-sweep";
-import { createResponsibilityStore } from "../src/responsibilities/store";
 import { createAuditStore } from "../src/audit";
 import type { AuthenticatedActor } from "../src/auth/guards";
 import {
@@ -90,6 +89,7 @@ import {
   ProactiveNotFoundError,
   ProactiveRefusedError,
 } from "../src/proactive/types";
+import { createResponsibilityStore } from "../src/responsibilities/store";
 import {
   createWorkQueue,
   type WorkItem,
@@ -2080,7 +2080,7 @@ describe("a task whose turn fails", () => {
         }),
     });
     await expect(engine.again(owner.id, task.id)).rejects.toThrow(
-      "OpenDuet is already running this again.",
+      "This task is already running again.",
     );
     const turns = await database
       .select()
@@ -2346,7 +2346,7 @@ describe("the + on Tasks", () => {
     const empty = await post("/", { botId: bot, instruction: "   " });
     expect(empty.status).toBe(400);
     expect(((await empty.json()) as { error: string }).error).toContain(
-      "Say what OpenDuet should do",
+      "Say what it should do",
     );
     const noBot = await post("/up-next", { instruction: "Do a thing" });
     expect(noBot.status).toBe(400);

@@ -26,6 +26,7 @@ async function writeStderr(text: string) {
 const proc = Bun.spawn(["bun", "run", "test"], {
   stdout: "inherit",
   stderr: "pipe",
+  env: { ...process.env, NODE_USE_ENV_PROXY: "0" },
 });
 
 // Bun writes its summary to stderr, so it is captured and echoed rather than inherited.

@@ -342,9 +342,23 @@ if (!liveRun) {
   refusingProxy.unref();
   const proxy = `http://127.0.0.1:${refusingProxy.port}`;
   const direct = "localhost,127.0.0.1,::1,[::1],0.0.0.0,.localhost";
-  for (const name of ["HTTP_PROXY", "HTTPS_PROXY", "http_proxy", "https_proxy"])
+  for (const name of [
+    "HTTP_PROXY",
+    "HTTPS_PROXY",
+    "http_proxy",
+    "https_proxy",
+    "ALL_PROXY",
+    "all_proxy",
+  ])
     process.env[name] = proxy;
   for (const name of ["NO_PROXY", "no_proxy"]) process.env[name] = direct;
+  // `NODE_USE_ENV_PROXY` makes `node:http` honour the proxy environment after all, so a
+  // named-import request would dial the proxy host instead of the host under test and meet
+  // only the socket guard under the wrong name. Bun captures this at process start, so the
+  // launch path must disable it (package test script, test-ci, sharded runner); deleting here
+  // is belt-and-braces for child processes only. Guard proxy variables above are for native
+  // fetch; node:http is patched directly below and must stay direct.
+  delete process.env.NODE_USE_ENV_PROXY;
 
   const passThrough = globalThis.fetch;
   globalThis.fetch = ((input: unknown, init?: RequestInit) => {
