@@ -2,10 +2,12 @@ import { Dialog as DialogPrimitive } from "@base-ui/react/dialog";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { ChannelChat } from "@/components/channels/channel-chat";
+import { useSheetPresence } from "@/hooks/use-sheet-presence";
 import { agentListQueryOptions } from "@/lib/agents/queries";
 import { clockTime } from "@/lib/approval-view";
 import { useMarkOpenChannelRead } from "@/lib/channels/mark-read";
 import { channelQueryOptions } from "@/lib/channels/queries";
+import { appConfig } from "@/lib/generated/application-config";
 import {
   replyToTaskMutationOptions,
   resolveTaskMutationOptions,
@@ -20,7 +22,6 @@ import {
   taskReportQueryOptions,
 } from "@/lib/tasks/queries";
 import { useConversationBusy } from "@/lib/tasks/use-task";
-import { useSheetPresence } from "@/hooks/use-sheet-presence";
 import { cn } from "@/lib/utils";
 import { queryClient } from "@/query-client";
 import { ChannelTagOf } from "./channel-tag";
@@ -124,8 +125,7 @@ function FailureUpdate({ task }: { task: TaskRecord }) {
 }
 
 /** What a refused Try again or reply says, when it lost to a run already going. */
-const STILL_FINISHING =
-  "OpenDuet is still finishing something. Send this again when it's done.";
+const STILL_FINISHING = `${appConfig.brand.productName} is still finishing something. Send this again when it's done.`;
 const friendly = (error: Error) =>
   /already running|couldn't finish can be tried/i.test(error.message)
     ? STILL_FINISHING

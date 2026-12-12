@@ -73,14 +73,13 @@ describe("the tenant's own Bot", () => {
   test.each([
     [
       "its product name",
-      (text: string) =>
-        text.replace("product_name: OpenDuet", "product_name: Acme"),
+      (text: string) => text.replace("product_name: Loy", "product_name: Acme"),
       ["openduet"],
     ],
     [
-      "its tenant and its Bot, everywhere the package says OpenDuet",
+      "its tenant and its Bot, everywhere the package says Loy",
       (text: string) =>
-        text.replaceAll("openduet", "acme").replaceAll("OpenDuet", "Acme"),
+        text.replaceAll("openduet", "acme").replaceAll("Loy", "Acme"),
       ["acme"],
     ],
     // The tenant renamed without its Bot puts the orb on no Bot, rather than on some other one.
@@ -106,21 +105,22 @@ describe("the tenant's own Bot", () => {
 const drawings = (element: Element) => ({
   orbs: element.querySelectorAll("canvas").length,
   discs: element.querySelectorAll("svg").length,
+  photos: element.querySelectorAll("img").length,
 });
 
-/** The orb colours drawn, in order: Ocean is the tenant's own Bot's, the rest another Bot's. */
+/** The orb colours drawn, in order: the tenant's own Bot wears its photo, the rest an orb colour. */
 const colours = (element: Element) =>
   Array.from(element.querySelectorAll("[data-colour]"), (orb) =>
     orb.getAttribute("data-colour"),
   );
 
 describe("<AbstractAvatar>", () => {
-  test("draws the tenant's own Bot as the mic orb, its glow unclipped", () => {
+  test("draws the tenant's own Bot as its photorealistic avatar, unclipped", () => {
     const view = render(
-      <AbstractAvatar id={own} name="OpenDuet" seed="anything" size={28} />,
+      <AbstractAvatar id={own} name="Loy" seed="anything" size={28} />,
     );
-    const avatar = view.getByRole("img", { name: "OpenDuet" });
-    expect(drawings(avatar)).toEqual({ orbs: 1, discs: 0 });
+    const avatar = view.getByRole("img", { name: "Loy" });
+    expect(drawings(avatar)).toEqual({ orbs: 0, discs: 0, photos: 1 });
     expect(avatar.className).not.toContain("overflow-hidden");
     expect(avatar.style.width).toBe("28px");
   });
@@ -130,7 +130,7 @@ describe("<AbstractAvatar>", () => {
       <AbstractAvatar id="helper" name="Helper" seed={own} size={28} />,
     );
     const avatar = view.getByRole("img", { name: "Helper" });
-    expect(drawings(avatar)).toEqual({ orbs: 1, discs: 0 });
+    expect(drawings(avatar)).toEqual({ orbs: 1, discs: 0, photos: 0 });
     expect(colours(avatar)).toEqual([orbColourFor("helper")]);
     expect(colours(avatar)).not.toContain("ocean");
   });
@@ -144,25 +144,24 @@ describe("<AbstractAvatar>", () => {
 });
 
 describe("<ChannelAvatar>", () => {
-  test("draws a conversation with the tenant's own Bot as the mic orb", () => {
+  test("draws a conversation with the tenant's own Bot as its photorealistic avatar", () => {
     const view = render(<ChannelAvatar participantIds={[own]} />);
-    expect(drawings(view.container)).toEqual({ orbs: 1, discs: 0 });
+    expect(drawings(view.container)).toEqual({ orbs: 0, discs: 0, photos: 1 });
   });
 
   test("draws a conversation with another Bot as the orb in that Bot's colour", () => {
     const view = render(<ChannelAvatar participantIds={["helper"]} />);
-    expect(drawings(view.container)).toEqual({ orbs: 1, discs: 0 });
+    expect(drawings(view.container)).toEqual({ orbs: 1, discs: 0, photos: 0 });
     expect(colours(view.container)).toEqual([orbColourFor("helper")]);
   });
 
-  test("draws the tenant's own Bot in Ocean among a group's faces, the others in theirs", () => {
+  test("draws the tenant's own Bot as its photo among a group's faces, the others as orbs", () => {
     const view = render(
       <ChannelAvatar participantIds={["helper", own, "another"]} />,
     );
-    expect(drawings(view.container)).toEqual({ orbs: 3, discs: 0 });
+    expect(drawings(view.container)).toEqual({ orbs: 2, discs: 0, photos: 1 });
     expect(colours(view.container)).toEqual([
       orbColourFor("helper"),
-      "ocean",
       orbColourFor("another"),
     ]);
   });

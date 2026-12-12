@@ -1,18 +1,18 @@
+import { randomUUID } from "node:crypto";
 import { MAX_ATTACHMENTS_PER_MESSAGE } from "@openbot/shared/attachments";
 import type { DurableTaskReply } from "@openbot/shared/task-reply";
 import { sanitizeThumbnail } from "@openbot/shared/thumbnail";
-import { randomUUID } from "node:crypto";
 import { and, desc, eq, inArray, isNull, or, type SQL, sql } from "drizzle-orm";
 import { Hono, type MiddlewareHandler } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { z } from "zod";
 import { AgentNotFoundError } from "../agents/profile-store";
-import type { AppVariables } from "../auth/guards";
 import {
   type PersonQuestion,
-  questionResponseMessage,
   pendingPersonQuestion,
+  questionResponseMessage,
 } from "../approvals/questions";
+import type { AppVariables } from "../auth/guards";
 import type { Database } from "../db/client";
 import {
   approvalRequests,
@@ -946,12 +946,12 @@ class TaskRefusedError extends Error {
 /** The + sheet's ask, with its title worked out when the person gave none. */
 async function readAsk(request: Request) {
   if (!request.headers.get("content-type")?.includes("application/json"))
-    throw new TaskRefusedError("Say what OpenDuet should do.");
+    throw new TaskRefusedError("Say what it should do.");
   const parsed = askSchema.safeParse(await request.json().catch(() => null));
   if (!parsed.success)
     throw new TaskRefusedError(
       parsed.error.issues.some((issue) => issue.path[0] === "instruction")
-        ? `Say what OpenDuet should do, in at most ${MAX_ASK} characters.`
+        ? `Say what it should do, in at most ${MAX_ASK} characters.`
         : "Choose one of your Bots.",
     );
   const { botId, instruction } = parsed.data;

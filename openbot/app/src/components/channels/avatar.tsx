@@ -1,5 +1,8 @@
 import { memo } from "react";
-import { orbColourFor } from "@/components/agents/abstract-avatar";
+import {
+  orbColourFor,
+  PhotorealAvatar,
+} from "@/components/agents/abstract-avatar";
 import { MicOrb } from "@/components/duet/mic-orb";
 import { isTenantBot } from "@/lib/agents/primary-bot";
 import { cn } from "@/lib/utils";
@@ -14,8 +17,8 @@ import { cn } from "@/lib/utils";
  * `typing` overlays a working indicator at the bottom-right — three bouncing dots, so a channel
  * whose agent is mid-turn reads as busy from the roster without moving the row's layout.
  *
- * Each Bot is the mic orb, still, in the colour `AbstractAvatar` gives it: Ocean for the tenant's
- * own Bot, another of the orb's colours for every other Bot, picked from its id.
+ * The tenant's own Bot is its photorealistic avatar; each other Bot is the mic orb, still, in
+ * the colour `AbstractAvatar` gives it, picked from its id.
  */
 export const ChannelAvatar = memo(function ChannelAvatar({
   participantIds,
@@ -111,13 +114,10 @@ function GroupFaces({
 }
 
 function Face({ id, size }: { id: string; size: number }) {
-  return (
-    <MicOrb
-      colour={isTenantBot(id) ? "ocean" : orbColourFor(id)}
-      size={size}
-      still
-    />
-  );
+  // The tenant Bot wears its photorealistic avatar, as in `AbstractAvatar`; other Bots keep
+  // their orb colours.
+  if (isTenantBot(id)) return <PhotorealAvatar size={size} />;
+  return <MicOrb colour={orbColourFor(id)} size={size} still />;
 }
 
 /**

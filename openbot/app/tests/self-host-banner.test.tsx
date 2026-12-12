@@ -7,6 +7,7 @@ import {
   test,
 } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
+import type { UserPreferences } from "@openbot/shared/user-preferences";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
 import {
@@ -16,7 +17,6 @@ import {
 import { authKeys } from "@/lib/auth/queries";
 import { deploymentKeys } from "@/lib/deployment/queries";
 import { userPreferencesQueryOptions } from "@/lib/settings/message-list";
-import type { UserPreferences } from "@openbot/shared/user-preferences";
 import { settleReactWork } from "./settle-react-work";
 
 const originalFetch = globalThis.fetch;
@@ -56,7 +56,7 @@ afterAll(async () => {
   GlobalRegistrator.unregister();
 });
 
-const banner = { name: "Self-host OpenDuet" } as const;
+const banner = { name: "Self-host Loy" } as const;
 
 function setup({
   enabled = true,
@@ -99,9 +99,7 @@ function setup({
 
 test("offers self-hosting with a link CopilotKit can tell came from the app", () => {
   const { view } = setup();
-  expect(
-    view.getByText("Self-host OpenDuet for your organization."),
-  ).toBeTruthy();
+  expect(view.getByText("Self-host Loy for your organization.")).toBeTruthy();
   const link = view.getByRole("link", { name: "Talk to an engineer" });
   expect(link.getAttribute("href")).toBe(SELF_HOST_URL);
   expect(SELF_HOST_URL).toBe(

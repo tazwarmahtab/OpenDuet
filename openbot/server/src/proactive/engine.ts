@@ -1167,9 +1167,7 @@ export function createProactiveEngine(deps: ProactiveEngineDeps) {
        * the race goes back to the person rather than vanishing.
        */
       if (queued !== "queued")
-        throw new ProactiveRefusedError(
-          "OpenDuet is already running this again.",
-        );
+        throw new ProactiveRefusedError("This task is already running again.");
       startSoon();
     },
     /** Durable, idempotent replies share the task's ordered queue with its initial turn. */

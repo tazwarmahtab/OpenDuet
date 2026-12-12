@@ -1,6 +1,6 @@
 channels:
   - id: openduet
-    name: OpenDuet
+    name: Loy
     description: Your brief, and anything that needs you.
     permitted_agents: [openduet]
     allowed_groups: [all]

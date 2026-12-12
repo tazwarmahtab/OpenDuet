@@ -202,7 +202,7 @@ test("Disconnect ends the account, says so, and the row offers Connect again", a
 
   expect(
     await view.findByText(
-      "Disconnected. OpenDuet can't use your Google account any more.",
+      "Disconnected. Loy can't use your Google account any more.",
     ),
   ).toBeTruthy();
   expect(deletes).toEqual(["/api/plugins/servers/google-workspace/connection"]);
@@ -221,7 +221,7 @@ test("when Google did not confirm it, the person is told the one step left", asy
 
   expect(
     await view.findByText(
-      "Disconnected here. Google didn't confirm it, so also remove OpenDuet in your Google account's third-party access settings.",
+      "Disconnected here. Google didn't confirm it, so also remove Loy in your Google account's third-party access settings.",
     ),
   ).toBeTruthy();
 });
