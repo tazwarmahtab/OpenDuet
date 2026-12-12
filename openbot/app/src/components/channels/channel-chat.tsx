@@ -18,6 +18,8 @@ import {
 import { attachmentModality } from "@/components/channels/chat-messages";
 import { toAgentOptions } from "@/components/channels/composer";
 import { ConversationView } from "@/components/channels/conversation-view";
+import { LiveAvatarPanel } from "@/components/channels/live-avatar-panel";
+import { NuanceLivePanel } from "@/components/channels/nuance-live-panel";
 import {
   seedMessage,
   takeFirstMessage,
@@ -72,6 +74,7 @@ import { afterMs } from "@/lib/copilot/join-thread";
 import { repairUnansweredToolCalls } from "@/lib/copilot/repair-history";
 import { stoppedReason } from "@/lib/copilot/stopped-turn";
 import { readThreadMessages } from "@/lib/copilot/thread-messages";
+import { appConfig } from "@/lib/generated/application-config";
 import { useSkillCommands } from "@/lib/plugins/skill-commands";
 import {
   askChannelAgent,
@@ -357,8 +360,7 @@ function describeAttachments(attachments: readonly Attachment[]): string {
  * tab's. Said in the person's terms, never with the thread's id.
  */
 const THREAD_LOCKED = /\bthread\b.*\block/i;
-const STILL_FINISHING =
-  "OpenDuet is still finishing something. Send this again when it's done.";
+const STILL_FINISHING = `${appConfig.brand.productName} is still finishing something. Send this again when it's done.`;
 
 export function ChannelChat({
   channel,
@@ -1665,6 +1667,8 @@ export function ChannelChat({
             }
             taskRunning={agent.isRunning || runsInFlight > 0}
           />
+          <LiveAvatarPanel name={botName} />
+          <NuanceLivePanel name={botName} />
           <ConversationView
             approvals={presenceInbox.data?.requests}
             folded={folded}

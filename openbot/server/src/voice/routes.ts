@@ -3,6 +3,8 @@ import { bodyLimit } from "hono/body-limit";
 import type { AgentProfileStore } from "../agents/profile-store";
 import type { AppVariables } from "../auth/guards";
 import type { ChannelStore } from "../channels/routes";
+import { createLiveAvatarRoutes } from "./live-avatar-routes";
+import { createNuanceRoutes } from "./nuance-routes";
 import {
   isVoiceSdp,
   MAX_VOICE_SDP_BYTES,
@@ -33,6 +35,8 @@ export function createVoiceRoutes(
   const attempts = new Map<string, { count: number; expires: number }>();
   app.use("*", requireUser);
   app.route("/sessions", createVoiceSessionRoutes(sessions));
+  app.route("/nuance", createNuanceRoutes(requireUser));
+  app.route("/live-avatar", createLiveAvatarRoutes(requireUser));
   app.get("/config", (context) => {
     context.header("Cache-Control", "no-store");
     if (!provider || !channels || !profiles)
