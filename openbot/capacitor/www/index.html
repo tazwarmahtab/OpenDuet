@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <title>Loy</title>
+    <style>
+      body {
+        margin: 0;
+        min-height: 100svh;
+        display: grid;
+        place-items: center;
+        background: #0a0b0e;
+        color: #f5f5f4;
+        font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+        text-align: center;
+        padding: 24px;
+        box-sizing: border-box;
+      }
+      p { color: #a8a29e; font-size: 14px; line-height: 1.5; max-width: 300px; }
+      button {
+        background: #f59e0b;
+        color: #0a0b0e;
+        border: 0;
+        border-radius: 999px;
+        padding: 10px 22px;
+        font-size: 14px;
+        font-weight: 600;
+      }
+    </style>
+  </head>
+  <body>
+    <!--
+      Capacitor placeholder (webDir). In remote-origin mode the shell loads
+      server.url from capacitor.config.ts; this page is only the fallback if
+      that origin cannot be reached at launch. It must not auto-redirect:
+      offline, a redirect loop is worse than a clear message.
+    -->
+    <main>
+      <h1>Loy</h1>
+      <p>Loy could not reach its server. Check your connection and try again.</p>
+      <button type="button" onclick="location.href = 'https://duet.netsoenergy.com/'">
+        Try again
+      </button>
+    </main>
+  </body>
+</html>
