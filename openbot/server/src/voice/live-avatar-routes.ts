@@ -1,6 +1,30 @@
 import { createHash, createHmac } from "node:crypto";
 import { type Context, Hono, type MiddlewareHandler } from "hono";
 import type { AppVariables } from "../auth/guards";
+import {
+  type BrainComplete,
+  type LoyToolExecutors,
+  parseBrainMessages,
+  runBrain,
+  verifyBrainRequest,
+} from "./tavus-brain";
+import {
+  type BudgetStore,
+  checkPersistentRateLimit,
+  FileBudgetStore,
+  MemoryBudgetStore,
+  pruneBudgetState,
+  releaseReservation,
+  reserveSession,
+  settleSession,
+  staleSessions,
+  tavusBudgetCaps,
+} from "./tavus-budget";
+import {
+  buildTavusPersonaPayload,
+  LOY_AI_DISCLOSURE,
+  loyCustomGreeting,
+} from "./tavus-persona";
 
 /**
  * Own-stack live avatar session routes (local, 2026-12-11), provider-agnostic
@@ -31,6 +55,19 @@ import type { AppVariables } from "../auth/guards";
  *
  * Absent env returns a clear 503 naming the missing variables (names only,
  * never values), per provider, so the client can render not-configured.
+ *
+ * Architecture A (2026-12-13, spec section 17.1, Taz decision): Tavus
+ * CVI face + Duet brain. The persona LLM layer points at Duet's brain
+ * webhook (POST /brain/chat/completions, bearer/HMAC secret), tools map
+ * to brief/triage/tasks read surfaces, approvals are request-only.
+ * Persistent budget guards (section 17.6) live in tavus-budget.ts:
+ * monthly + daily minute caps, per-session cap (120s trial, 300s max),
+ * concurrency 1/user, orphan reaper, persistent rate limiter,
+ * idempotency, conversation_id required, end-call exempt from the
+ * master flag and never throttled. Tavus therefore also requires
+ * LOY_TAVUS_BRAIN_SECRET, LOY_TAVUS_BRAIN_BASE_URL and
+ * LOY_LIVE_AVATAR_STATE_FILE; without them it reports not-configured
+ * rather than falling back to the Tavus-hosted LLM.
  *
  * Pre-enable guards (2026-12-12):
  * - End call: DELETE /session/tavus/:conversationId issues
@@ -112,7 +149,12 @@ export function liveAvatarConfig(
     ...gate,
     ...required.filter((name) => !present(env, name)),
   ];
-  const tavusMissing = missingFor(["TAVUS_API_KEY"]);
+  const tavusMissing = missingFor([
+    "TAVUS_API_KEY",
+    "LOY_TAVUS_BRAIN_SECRET",
+    "LOY_TAVUS_BRAIN_BASE_URL",
+    "LOY_LIVE_AVATAR_STATE_FILE",
+  ]);
   if (!present(env, "TAVUS_REPLICA_ID") && !present(env, "TAVUS_PERSONA_ID")) {
     tavusMissing.push("TAVUS_REPLICA_ID|TAVUS_PERSONA_ID");
   }
@@ -188,11 +230,20 @@ export function mintLiveKitToken(input: {
 
 type SessionResult =
   | { ok: true; session: Record<string, unknown>; expiresAt?: string }
-  | { ok: false; status: 502; error: string };
+  | {
+      ok: false;
+      status: 502;
+      error: string;
+      /** Upstream id to DELETE as cleanup, when one was returned. */
+      cleanupConversationId?: string;
+    };
 
 async function tavusSession(
   env: NodeJS.ProcessEnv,
   fetchImpl: typeof fetch,
+  options: { capSeconds: number; memoryContext?: string } = {
+    capSeconds: 120,
+  },
 ): Promise<SessionResult> {
   let upstream: Response;
   try {
@@ -210,7 +261,16 @@ async function tavusSession(
           ? { persona_id: env.TAVUS_PERSONA_ID?.trim() }
           : {}),
         conversation_name: "Loy live avatar",
-        properties: { max_call_duration: 900 },
+        // Disclosure is the first thing spoken (section 17.2); bounded
+        // owner memory rides conversational_context, never the persona.
+        custom_greeting: loyCustomGreeting(),
+        ...(options.memoryContext?.trim()
+          ? { conversational_context: options.memoryContext.trim() }
+          : {}),
+        ...(present(env, "LOY_TAVUS_CALLBACK_URL")
+          ? { callback_url: env.LOY_TAVUS_CALLBACK_URL?.trim() }
+          : {}),
+        properties: { max_call_duration: options.capSeconds },
       }),
       signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS),
     });
@@ -229,11 +289,22 @@ async function tavusSession(
     conversation_url?: string;
     status?: string;
   } | null;
-  if (!body?.conversation_url) {
+  // conversation_id is required (section 17.6): without it the call
+  // cannot be ended, reaped or accounted, so it must not start. Any id
+  // that did come back is handed to the caller for a cleanup DELETE.
+  if (!body?.conversation_id || typeof body.conversation_id !== "string") {
+    return {
+      ok: false,
+      status: 502,
+      error: "Tavus returned no conversation id; session refused.",
+    };
+  }
+  if (!body.conversation_url) {
     return {
       ok: false,
       status: 502,
       error: "Tavus returned no conversation URL.",
+      cleanupConversationId: body.conversation_id,
     };
   }
   if (!isAllowedTavusConversationUrl(body.conversation_url)) {
@@ -242,6 +313,7 @@ async function tavusSession(
       ok: false,
       status: 502,
       error: "Tavus returned an untrusted conversation URL.",
+      cleanupConversationId: body.conversation_id,
     };
   }
   return {
@@ -368,6 +440,40 @@ async function tavusEndCall(
   return { ok: true };
 }
 
+/**
+ * Orphan reaper: end every session past cap + grace that never recorded
+ * an end (tab close, crashed client, sleeping origin). Exported for a
+ * scheduled caller; also run opportunistically before session creation.
+ * Settles the budget either way: if Tavus refuses, the record stays
+ * active so the next sweep retries instead of leaking the reservation.
+ */
+export async function reapOrphanTavusSessions(input: {
+  store: BudgetStore;
+  env: NodeJS.ProcessEnv;
+  fetch: typeof fetch;
+  now: number;
+}): Promise<{ reaped: string[]; failed: string[] }> {
+  const state = await input.store.load();
+  const reaped: string[] = [];
+  const failed: string[] = [];
+  for (const session of staleSessions(state, input.now)) {
+    const result = await tavusEndCall(
+      input.env,
+      input.fetch,
+      session.conversationId,
+    );
+    if (result.ok) {
+      settleSession(state, session.conversationId, input.now);
+      reaped.push(session.conversationId);
+    } else {
+      failed.push(session.conversationId);
+    }
+  }
+  pruneBudgetState(state, input.now);
+  await input.store.save(state);
+  return { reaped, failed };
+}
+
 export function createLiveAvatarRoutes(
   requireUser: MiddlewareHandler<{ Variables: AppVariables }>,
   options: {
@@ -377,45 +483,181 @@ export function createLiveAvatarRoutes(
     rateLimit?: { max: number; windowMs: number };
     /** Clock override for tests. */
     now?: () => number;
+    /** Persistent budget store; defaults to the state-file env, else memory. */
+    store?: BudgetStore;
+    /** Duet brain completion; absent = brain webhook reports not wired. */
+    brain?: BrainComplete;
+    /** Brief/triage/tasks/approval-request executors for brain tools. */
+    executors?: LoyToolExecutors;
+    /** Bounded owner memory context for a session (see tavus-persona). */
+    memoryContext?: (actorId: string) => Promise<string> | string;
   } = {},
 ) {
   const app = new Hono<{ Variables: AppVariables }>();
-  app.use("*", requireUser);
   const env = () => options.env ?? process.env;
   const fetchImpl = options.fetch ?? fetch;
   const rateLimit = options.rateLimit ?? LIVE_AVATAR_SESSION_RATE_LIMIT;
   const now = options.now ?? Date.now;
-  // Per-user session-creation timestamps (sliding window, in-memory).
-  const sessionStarts = new Map<string, number[]>();
-  // conversationId -> hashed creator identity, so only the creator can
-  // end a call this process started. Entries are best-effort: after a
-  // restart the map is empty and any authenticated user may end a call
-  // by id (ids are unguessable; stopping billing beats strictness here).
-  const conversationOwners = new Map<string, string>();
 
-  /** Records an attempt; returns retry-after seconds when over the cap. */
-  const checkSessionRateLimit = (actorId: string): number | null => {
-    const at = now();
-    const cutoff = at - rateLimit.windowMs;
-    const recent = (sessionStarts.get(actorId) ?? []).filter(
-      (started) => started > cutoff,
-    );
-    if (recent.length >= rateLimit.max) {
-      sessionStarts.set(actorId, recent);
-      const oldest = recent[0] ?? at;
-      return Math.max(1, Math.ceil((oldest + rateLimit.windowMs - at) / 1000));
+  let cachedStore: { path: string; store: BudgetStore } | null = null;
+  const memoryStore = new MemoryBudgetStore();
+  const store = (): BudgetStore => {
+    if (options.store) return options.store;
+    const path = env().LOY_LIVE_AVATAR_STATE_FILE?.trim();
+    if (!path) return memoryStore;
+    if (cachedStore?.path !== path) {
+      cachedStore = { path, store: new FileBudgetStore(path) };
     }
-    recent.push(at);
-    sessionStarts.set(actorId, recent);
-    if (sessionStarts.size > 10_000) {
-      for (const [key, starts] of sessionStarts) {
-        if (starts.every((started) => started <= cutoff)) {
-          sessionStarts.delete(key);
-        }
-      }
-    }
-    return null;
+    return cachedStore.store;
   };
+
+  // Serialize budget read-modify-write inside this process; the store
+  // document is the cross-restart truth, this lock is the in-process one.
+  let queue: Promise<unknown> = Promise.resolve();
+  const withBudgetLock = <T>(fn: () => Promise<T>): Promise<T> => {
+    const run = queue.then(fn, fn);
+    queue = run.catch(() => undefined);
+    return run;
+  };
+
+  // --- Duet brain webhook + Tavus lifecycle callback -------------------
+  // Registered BEFORE requireUser: Tavus has no user session. Both fail
+  // closed on flag-off, missing secret, or bad bearer/HMAC.
+  const brainGate = async (
+    context: Context<{ Variables: AppVariables }>,
+  ): Promise<{ rawBody: string } | Response> => {
+    context.header("Cache-Control", "no-store");
+    const rawBody = await context.req.text();
+    if (env().LIVE_AVATAR_ENABLED !== "true") {
+      return context.json(notConfigured("tavus", ["LIVE_AVATAR_ENABLED"]), 503);
+    }
+    if (!present(env(), "LOY_TAVUS_BRAIN_SECRET")) {
+      return context.json(
+        notConfigured("tavus", ["LOY_TAVUS_BRAIN_SECRET"]),
+        503,
+      );
+    }
+    const verified = verifyBrainRequest({
+      authorization: context.req.header("authorization"),
+      signature: context.req.header("x-loy-tavus-signature"),
+      rawBody,
+      secret: env().LOY_TAVUS_BRAIN_SECRET,
+    });
+    if (!verified) {
+      return context.json({ error: "Unauthenticated brain request." }, 401);
+    }
+    return { rawBody };
+  };
+
+  app.post("/brain/chat/completions", async (context) => {
+    const gate = await brainGate(context);
+    if (gate instanceof Response) return gate;
+    if (!options.brain) {
+      return context.json(
+        {
+          error:
+            "Duet brain is not wired to voice yet. Set the brain completion at activation; no Tavus-hosted fallback exists.",
+          configured: false,
+          missing: ["LOY_TAVUS_BRAIN_WIRING"],
+        },
+        503,
+      );
+    }
+    let body: unknown = null;
+    try {
+      body = JSON.parse(gate.rawBody);
+    } catch {
+      return context.json({ error: "Invalid JSON body." }, 400);
+    }
+    const messages = parseBrainMessages(body);
+    if (!messages) {
+      return context.json({ error: "messages are required." }, 400);
+    }
+    const content = await runBrain({
+      messages,
+      complete: options.brain,
+      executors: options.executors ?? {},
+    });
+    const stream =
+      body !== null &&
+      typeof body === "object" &&
+      (body as { stream?: unknown }).stream === true;
+    const model =
+      body !== null &&
+      typeof body === "object" &&
+      typeof (body as { model?: unknown }).model === "string"
+        ? (body as { model: string }).model
+        : "loy-duet-brain";
+    if (stream) {
+      // OpenAI SSE shape Tavus streams into TTS: one content chunk,
+      // a finish chunk, [DONE]. TODO(verify-with-key): chunk cadence
+      // and whether Tavus requires incremental deltas for latency.
+      const chunk = (delta: Record<string, unknown>, finish: unknown) =>
+        `data: ${JSON.stringify({
+          id: "chatcmpl-loy",
+          object: "chat.completion.chunk",
+          created: Math.floor(now() / 1000),
+          model,
+          choices: [{ index: 0, delta, finish_reason: finish }],
+        })}\n\n`;
+      return new Response(
+        chunk({ role: "assistant", content }, null) +
+          chunk({}, "stop") +
+          "data: [DONE]\n\n",
+        {
+          headers: {
+            "content-type": "text/event-stream",
+            "cache-control": "no-store",
+          },
+        },
+      );
+    }
+    return context.json({
+      id: "chatcmpl-loy",
+      object: "chat.completion",
+      created: Math.floor(now() / 1000),
+      model,
+      choices: [
+        {
+          index: 0,
+          message: { role: "assistant", content },
+          finish_reason: "stop",
+        },
+      ],
+    });
+  });
+
+  app.post("/tavus/callback", async (context) => {
+    const gate = await brainGate(context);
+    if (gate instanceof Response) return gate;
+    let body: Record<string, unknown> = {};
+    try {
+      body = JSON.parse(gate.rawBody) as Record<string, unknown>;
+    } catch {
+      return context.json({ error: "Invalid JSON body." }, 400);
+    }
+    const conversationId =
+      typeof body.conversation_id === "string" ? body.conversation_id : "";
+    const eventType =
+      typeof body.event_type === "string"
+        ? body.event_type
+        : typeof body.status === "string"
+          ? body.status
+          : "";
+    // TODO(verify-with-key): exact Tavus callback event names. The
+    // matcher is deliberately broad on end-shaped events; settling is
+    // idempotent and the reaper covers a missed callback.
+    if (conversationId && /end|complete|terminat/i.test(eventType)) {
+      await withBudgetLock(async () => {
+        const state = await store().load();
+        settleSession(state, conversationId, now());
+        await store().save(state);
+      });
+    }
+    return context.json({ received: true });
+  });
+
+  app.use("*", requireUser);
 
   app.get("/config", (context) => {
     context.header("Cache-Control", "no-store");
@@ -423,6 +665,74 @@ export function createLiveAvatarRoutes(
     return context.json({
       enabled: config.enabled,
       providers: config.providers,
+      disclosure: LOY_AI_DISCLOSURE,
+    });
+  });
+
+  // Persona creation from versioned code (section 17.1). Auth + voice
+  // header, flag-gated: with flags off this never fetches Tavus.
+  app.post("/persona/tavus", async (context) => {
+    context.header("Cache-Control", "no-store");
+    if (context.req.header("x-openbot-voice") !== "1") {
+      return context.json({ error: "Invalid voice request." }, 403);
+    }
+    const config = liveAvatarConfig(env());
+    if (!config.providers.tavus.configured) {
+      return context.json(
+        notConfigured("tavus", config.providers.tavus.missing),
+        503,
+      );
+    }
+    const payload = buildTavusPersonaPayload({
+      brainBaseUrl: env().LOY_TAVUS_BRAIN_BASE_URL?.trim() ?? "",
+      brainSecret: env().LOY_TAVUS_BRAIN_SECRET?.trim() ?? "",
+      ...(present(env(), "TAVUS_REPLICA_ID")
+        ? { replicaId: env().TAVUS_REPLICA_ID?.trim() }
+        : {}),
+      ...(present(env(), "LOY_TAVUS_MODEL")
+        ? { model: env().LOY_TAVUS_MODEL?.trim() }
+        : {}),
+    });
+    let upstream: Response;
+    try {
+      upstream = await fetchImpl("https://tavusapi.com/v2/personas", {
+        method: "POST",
+        headers: {
+          "x-api-key": env().TAVUS_API_KEY?.trim() ?? "",
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify(payload),
+        signal: AbortSignal.timeout(UPSTREAM_TIMEOUT_MS),
+      });
+    } catch {
+      return context.json(
+        { error: "Tavus is unreachable.", provider: "tavus" },
+        502,
+      );
+    }
+    if (!upstream.ok) {
+      return context.json(
+        {
+          error: `Tavus refused the persona (${upstream.status}).`,
+          provider: "tavus",
+        },
+        502,
+      );
+    }
+    const body = (await upstream.json().catch(() => null)) as {
+      persona_id?: string;
+    } | null;
+    if (!body?.persona_id) {
+      return context.json(
+        { error: "Tavus returned no persona id.", provider: "tavus" },
+        502,
+      );
+    }
+    // The payload carries the brain secret; only the id comes back.
+    return context.json({
+      provider: "tavus",
+      personaId: body.persona_id,
+      disclosure: LOY_AI_DISCLOSURE,
     });
   });
 
@@ -449,45 +759,189 @@ export function createLiveAvatarRoutes(
     const config = liveAvatarConfig(env());
     const providerConfig = config.providers[provider];
     if (!providerConfig.configured) {
+      // Flags off / unconfigured: no upstream fetch, no budget touched.
       return context.json(notConfigured(provider, providerConfig.missing), 503);
     }
-    // Count the attempt before calling upstream: a failing provider must
-    // not become a free retry loop, and each Tavus conversation bills.
-    const retryAfter = checkSessionRateLimit(context.var.actor.id);
-    if (retryAfter !== null) {
-      context.header("Retry-After", String(retryAfter));
+    const actorHash = hashedIdentity(context.var.actor.id);
+    const idempotencyKey = context.req.header("idempotency-key")?.trim();
+
+    if (provider !== "tavus") {
+      const retryAfter = await withBudgetLock(async () => {
+        const state = await store().load();
+        const retry = checkPersistentRateLimit(
+          state,
+          actorHash,
+          rateLimit,
+          now(),
+        );
+        await store().save(state);
+        return retry;
+      });
+      if (retryAfter !== null) {
+        context.header("Retry-After", String(retryAfter));
+        return context.json(
+          {
+            error: `Too many live avatar sessions. Try again in ${retryAfter} seconds.`,
+            provider,
+            retryAfterSeconds: retryAfter,
+          },
+          429,
+        );
+      }
+      const result =
+        provider === "gemini"
+          ? await geminiSession(env(), fetchImpl)
+          : livekitSession(env(), context.var.actor.id);
+      if (!result.ok) {
+        return context.json({ error: result.error, provider }, result.status);
+      }
+      return context.json({
+        provider,
+        status: "connecting",
+        ...(result.expiresAt ? { expiresAt: result.expiresAt } : {}),
+        session: result.session,
+      });
+    }
+
+    // Tavus: reap orphans first so a stale call cannot block the
+    // concurrency slot or hold its reservation hostage.
+    await withBudgetLock(() =>
+      reapOrphanTavusSessions({
+        store: store(),
+        env: env(),
+        fetch: fetchImpl,
+        now: now(),
+      }).catch(() => ({ reaped: [], failed: [] })),
+    );
+
+    const caps = tavusBudgetCaps(env());
+    const gate = await withBudgetLock(async () => {
+      const state = await store().load();
+      if (idempotencyKey) {
+        const existingId = state.idempotency[idempotencyKey];
+        const existing = existingId ? state.sessions[existingId] : undefined;
+        if (existing && existing.ownerHash === actorHash) {
+          return { kind: "replay" as const, session: existing };
+        }
+        if (existing) return { kind: "conflict" as const };
+      }
+      const retry = checkPersistentRateLimit(
+        state,
+        actorHash,
+        rateLimit,
+        now(),
+      );
+      if (retry !== null) {
+        await store().save(state);
+        return { kind: "rate" as const, retryAfter: retry };
+      }
+      const reserve = reserveSession(state, caps, actorHash, now());
+      if (!reserve.ok) {
+        await store().save(state);
+        return { kind: "budget" as const, reason: reserve.reason };
+      }
+      await store().save(state);
+      return { kind: "reserved" as const, alert: reserve.alert };
+    });
+
+    if (gate.kind === "replay") {
+      return context.json({
+        provider,
+        status: "connecting",
+        idempotentReplay: true,
+        disclosure: LOY_AI_DISCLOSURE,
+        session: {
+          conversationId: gate.session.conversationId,
+          conversationUrl: gate.session.conversationUrl,
+        },
+      });
+    }
+    if (gate.kind === "conflict") {
+      return context.json(
+        { error: "Idempotency key belongs to another user.", provider },
+        409,
+      );
+    }
+    if (gate.kind === "rate") {
+      context.header("Retry-After", String(gate.retryAfter));
       return context.json(
         {
-          error: `Too many live avatar sessions. Try again in ${retryAfter} seconds.`,
+          error: `Too many live avatar sessions. Try again in ${gate.retryAfter} seconds.`,
           provider,
-          retryAfterSeconds: retryAfter,
+          retryAfterSeconds: gate.retryAfter,
         },
         429,
       );
     }
-    const result =
-      provider === "tavus"
-        ? await tavusSession(env(), fetchImpl)
-        : provider === "gemini"
-          ? await geminiSession(env(), fetchImpl)
-          : livekitSession(env(), context.var.actor.id);
-    if (!result.ok) {
-      return context.json({ error: result.error, provider }, result.status);
-    }
-    if (
-      provider === "tavus" &&
-      typeof result.session.conversationId === "string"
-    ) {
-      if (conversationOwners.size > 10_000) conversationOwners.clear();
-      conversationOwners.set(
-        result.session.conversationId,
-        hashedIdentity(context.var.actor.id),
+    if (gate.kind === "budget") {
+      return context.json(
+        {
+          error:
+            gate.reason === "concurrent_session"
+              ? "A live avatar session is already active for this user."
+              : "Live avatar minute budget exhausted for this period.",
+          provider,
+          reason: gate.reason,
+        },
+        gate.reason === "concurrent_session" ? 409 : 429,
       );
     }
+
+    const memoryContext = options.memoryContext
+      ? await Promise.resolve(
+          options.memoryContext(context.var.actor.id),
+        ).catch(() => "")
+      : "";
+    const result = await tavusSession(env(), fetchImpl, {
+      capSeconds: caps.sessionCapSeconds,
+      memoryContext,
+    });
+    if (!result.ok) {
+      // Cleanup attempt for any upstream id, then release the reserve.
+      if (result.cleanupConversationId) {
+        await tavusEndCall(
+          env(),
+          fetchImpl,
+          result.cleanupConversationId,
+        ).catch(() => ({
+          ok: false as const,
+          status: 502 as const,
+          error: "",
+        }));
+      }
+      await withBudgetLock(async () => {
+        const state = await store().load();
+        releaseReservation(state, caps, now());
+        await store().save(state);
+      });
+      return context.json({ error: result.error, provider }, result.status);
+    }
+
+    const conversationId = String(result.session.conversationId);
+    const budget = await withBudgetLock(async () => {
+      const state = await store().load();
+      state.sessions[conversationId] = {
+        conversationId,
+        conversationUrl: String(result.session.conversationUrl),
+        ownerHash: actorHash,
+        startedAt: now(),
+        capSeconds: caps.sessionCapSeconds,
+        ...(idempotencyKey ? { idempotencyKey } : {}),
+      };
+      if (idempotencyKey) state.idempotency[idempotencyKey] = conversationId;
+      await store().save(state);
+      return {
+        monthReservedMinutes: Math.ceil(state.monthReservedSeconds / 60),
+        monthCapMinutes: caps.monthlyMinuteCap,
+        sessionCapSeconds: caps.sessionCapSeconds,
+        alert: gate.alert,
+      };
+    });
     return context.json({
       provider,
       status: "connecting",
-      ...(result.expiresAt ? { expiresAt: result.expiresAt } : {}),
+      disclosure: LOY_AI_DISCLOSURE,
+      budget,
       session: result.session,
     });
   };
@@ -505,9 +959,12 @@ export function createLiveAvatarRoutes(
     createSession(context, context.req.param("provider")),
   );
 
-  // Server-side Tavus end-call. Auth comes from requireUser above; the
-  // voice header matches session creation (a cross-origin form cannot
-  // set it). Not rate-limited, by design (see header note).
+  // Server-side Tavus end-call. Exempt from the master flag and from
+  // every limiter (section 17.6): rollback flag-off must never strand a
+  // billing call. Only the key is required. Owner is checked against
+  // the persistent record, so the check survives restarts; an unknown
+  // id may still be ended by any authenticated user (ids unguessable,
+  // stopping billing beats strictness).
   app.delete("/session/tavus/:conversationId", async (context) => {
     context.header("Cache-Control", "no-store");
     if (context.req.header("x-openbot-voice") !== "1") {
@@ -517,17 +974,15 @@ export function createLiveAvatarRoutes(
     if (!/^[A-Za-z0-9_-]{1,128}$/.test(conversationId)) {
       return context.json({ error: "Invalid conversation id." }, 400);
     }
-    // Ending needs only the master flag and the key, not a replica or
-    // persona: a call must stay endable if creation config is removed.
-    const missing = [
-      ...(env().LIVE_AVATAR_ENABLED === "true" ? [] : ["LIVE_AVATAR_ENABLED"]),
-      ...(present(env(), "TAVUS_API_KEY") ? [] : ["TAVUS_API_KEY"]),
-    ];
-    if (missing.length > 0) {
-      return context.json(notConfigured("tavus", missing), 503);
+    if (!present(env(), "TAVUS_API_KEY")) {
+      return context.json(notConfigured("tavus", ["TAVUS_API_KEY"]), 503);
     }
-    const owner = conversationOwners.get(conversationId);
-    if (owner && owner !== hashedIdentity(context.var.actor.id)) {
+    const actorHash = hashedIdentity(context.var.actor.id);
+    const owner = await withBudgetLock(async () => {
+      const state = await store().load();
+      return state.sessions[conversationId]?.ownerHash;
+    }).catch(() => undefined);
+    if (owner && owner !== actorHash) {
       return context.json(
         { error: "This conversation belongs to another user." },
         403,
@@ -540,7 +995,11 @@ export function createLiveAvatarRoutes(
         result.status,
       );
     }
-    conversationOwners.delete(conversationId);
+    await withBudgetLock(async () => {
+      const state = await store().load();
+      settleSession(state, conversationId, now());
+      await store().save(state);
+    }).catch(() => undefined);
     return context.json({
       provider: "tavus",
       status: "ended",

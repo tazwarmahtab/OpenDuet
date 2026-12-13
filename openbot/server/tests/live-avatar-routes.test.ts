@@ -161,6 +161,10 @@ describe("live avatar routes, configured (stubbed upstream, REPORTED shapes)", (
         LIVE_AVATAR_ENABLED: "true",
         TAVUS_API_KEY: "tavus-secret-value",
         TAVUS_REPLICA_ID: "r123",
+        LOY_TAVUS_BRAIN_SECRET: "brain-secret-value",
+        LOY_TAVUS_BRAIN_BASE_URL:
+          "https://duet.example/api/voice/live-avatar/brain",
+        LOY_LIVE_AVATAR_STATE_FILE: `/tmp/loy-live-avatar-test-${Date.now()}-${Math.random()}.json`,
         GEMINI_API_KEY: "gemini-secret-value",
       },
       fetch: fetchStub,
@@ -223,6 +227,10 @@ describe("tavus conversation URL host validation (should-fail hosts)", () => {
         LIVE_AVATAR_ENABLED: "true",
         TAVUS_API_KEY: "tavus-secret-value",
         TAVUS_REPLICA_ID: "r123",
+        LOY_TAVUS_BRAIN_SECRET: "brain-secret-value",
+        LOY_TAVUS_BRAIN_BASE_URL:
+          "https://duet.example/api/voice/live-avatar/brain",
+        LOY_LIVE_AVATAR_STATE_FILE: `/tmp/loy-live-avatar-test-${Date.now()}-${Math.random()}.json`,
       },
       fetch: fetchStub,
     });
@@ -291,7 +299,7 @@ describe("session rate limit per user (should-fail over cap)", () => {
 });
 
 describe("tavus end-call route", () => {
-  test("503 without key or flag, upstream never called, no secret echo", async () => {
+  test("503 without key; flag-off still ends the call (17.6), no secret echo", async () => {
     let calls = 0;
     const fetchStub = (async () => {
       calls += 1;
@@ -314,12 +322,14 @@ describe("tavus end-call route", () => {
       env: { TAVUS_API_KEY: "tavus-secret-value" },
       fetch: fetchStub,
     });
+    // Section 17.6: end-call is exempt from the master flag, so a
+    // rollback flag-off can never strand a billing call. With only the
+    // key present it issues the DELETE.
     const flagOffResponse = await flagOff.request(endCallRequest("c123"));
-    expect(flagOffResponse.status).toBe(503);
+    expect(flagOffResponse.status).toBe(200);
     const flagOffText = await flagOffResponse.text();
     expect(flagOffText).not.toContain("tavus-secret-value");
-    expect(JSON.parse(flagOffText).missing).toContain("LIVE_AVATAR_ENABLED");
-    expect(calls).toBe(0);
+    expect(calls).toBe(1);
   });
 
   test("auth required and voice header required, upstream never called", async () => {
@@ -365,6 +375,10 @@ describe("tavus end-call route", () => {
       LIVE_AVATAR_ENABLED: "true",
       TAVUS_API_KEY: "tavus-secret-value",
       TAVUS_REPLICA_ID: "r123",
+      LOY_TAVUS_BRAIN_SECRET: "brain-secret-value",
+      LOY_TAVUS_BRAIN_BASE_URL:
+        "https://duet.example/api/voice/live-avatar/brain",
+      LOY_LIVE_AVATAR_STATE_FILE: `/tmp/loy-live-avatar-test-${Date.now()}-${Math.random()}.json`,
     };
     let actor = "user-1";
     const switchable: MiddlewareHandler<{ Variables: AppVariables }> = async (
