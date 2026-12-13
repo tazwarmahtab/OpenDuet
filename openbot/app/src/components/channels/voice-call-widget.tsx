@@ -8,9 +8,10 @@ import {
 } from "@tabler/icons-react";
 import { useQuery } from "@tanstack/react-query";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import { AbstractAvatar } from "@/components/agents/abstract-avatar";
 import { IconWaveform } from "@/components/icons/waveform";
+import { safeErrorMessage } from "@/components/shell/route-states";
 import { Button } from "@/components/ui/button";
 import {
   DropdownMenu,
@@ -52,11 +53,8 @@ export function VoiceCallWidget({
     "?";
   const [captions, setCaptions] = useState(false);
   const reduceMotion = useReducedMotion();
-  const hangup = useRef<HTMLButtonElement>(null);
   const visible = state.phase !== "idle";
-  useEffect(() => {
-    if (visible && !minimized) hangup.current?.focus();
-  }, [visible, minimized]);
+  // No autofocus on hangup: opening a call must not steal focus (C-D7).
   if (!visible) return null;
   const connecting = state.phase === "connecting";
   const failed = state.phase === "error";
@@ -90,13 +88,10 @@ export function VoiceCallWidget({
         <span className="truncate" role="status" title={status}>
           {status}
         </span>
-        <span
-          className="shrink-0 tabular-nums"
-          role="timer"
-          aria-label="Call duration"
-        >
+        <span aria-hidden className="shrink-0 tabular-nums">
           {duration}
         </span>
+        <span className="sr-only">Call in progress</span>
       </div>
       {minimized ? (
         <div className="flex items-center gap-3">
@@ -108,7 +103,26 @@ export function VoiceCallWidget({
           />
           <span className="min-w-0 flex-1 truncate text-sm">{name}</span>
           <Button
+            aria-label={
+              state.muted ? "Unmute your microphone" : "Mute your microphone"
+            }
+            aria-pressed={state.muted}
+            className="size-11 rounded-full"
+            disabled={connecting || failed}
+            onClick={session.mute}
+            size="icon-sm"
+            title={state.muted ? "Unmute" : "Mute"}
+            variant="ghost"
+          >
+            {state.muted ? (
+              <IconMicrophoneOff className="size-4" />
+            ) : (
+              <IconMicrophone className="size-4" />
+            )}
+          </Button>
+          <Button
             aria-label="Expand voice call"
+            className="size-11 rounded-full"
             title="Expand call"
             variant="ghost"
             size="icon-sm"
@@ -121,7 +135,7 @@ export function VoiceCallWidget({
             title="End call"
             variant="destructive"
             size="icon-sm"
-            className="rounded-full"
+            className="size-11 rounded-full"
             onClick={session.end}
           >
             <IconX className="size-4" />
@@ -252,7 +266,6 @@ export function VoiceCallWidget({
               )}
             </Button>
             <Button
-              ref={hangup}
               variant="destructive"
               size="icon"
               className="size-12 rounded-full bg-rose-500 text-white hover:bg-rose-600 dark:bg-rose-500 dark:hover:bg-rose-600"
@@ -284,12 +297,15 @@ export function VoiceCallWidget({
           {failed && (
             <div className="mt-3 text-xs">
               <p className="text-destructive" role="alert">
-                {state.error}
+                {safeErrorMessage(
+                  state.error,
+                  "The call could not connect. Try again.",
+                )}
               </p>
               <Button
                 variant="ghost"
                 size="sm"
-                className="mt-2"
+                className="mt-2 min-h-11"
                 onClick={() => void session.start()}
               >
                 Try again

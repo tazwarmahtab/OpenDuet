@@ -1,14 +1,20 @@
-import { createFileRoute, Outlet, redirect } from "@tanstack/react-router";
+import { createFileRoute, Outlet } from "@tanstack/react-router";
 import { AppShell } from "@/components/shell/app-shell";
+import { RouteError, RoutePending } from "@/components/shell/route-states";
 import { currentUserQueryOptions } from "../../../lib/auth/queries";
 
 export const Route = createFileRoute("/_authed/admin")({
+  pendingComponent: RoutePending,
+  errorComponent: RouteError,
   beforeLoad: async ({ context }) => {
     const user = await context.queryClient.ensureQueryData(
       currentUserQueryOptions(),
     );
     if (user?.role !== "admin") {
-      throw redirect({ to: "/" });
+      // Explained, not a silent bounce home (E-E6); RouteError offers Home.
+      throw new Error(
+        "Admin is for administrators of this deployment. Ask an admin if you need access.",
+      );
     }
   },
   component: RouteComponent,

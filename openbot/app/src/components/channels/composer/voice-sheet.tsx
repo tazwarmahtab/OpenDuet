@@ -1,8 +1,9 @@
 import { Dialog as DialogPrimitive } from "@base-ui/react/dialog";
 import { IconKeyboard } from "@tabler/icons-react";
 import { useRef } from "react";
+import { PhotorealAvatar } from "@/components/agents/abstract-avatar";
 import { DuetIcon } from "@/components/duet/icons";
-import { MicOrb, type MicOrbState } from "@/components/duet/mic-orb";
+import type { MicOrbState } from "@/components/duet/mic-orb";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import type { useDictation } from "./use-dictation";
@@ -65,7 +66,22 @@ export function VoiceSheet({
         >
           <div className="mx-auto flex w-full max-w-[430px] flex-1 flex-col items-center px-6 pt-[max(env(safe-area-inset-top),24px)] pb-[max(env(safe-area-inset-bottom),28px)]">
             <div className="flex flex-1 flex-col items-center justify-center py-6 text-center">
-              <MicOrb size={132} state={orb} />
+              <span
+                aria-label={
+                  orb === "listening"
+                    ? "Loy is listening"
+                    : orb === "thinking"
+                      ? "Loy is thinking"
+                      : "Loy"
+                }
+                className={cn(
+                  "relative grid place-items-center rounded-full border-4 border-amber-500/60 p-1",
+                  orb !== "idle" && "animate-pulse motion-reduce:animate-none",
+                )}
+                role="img"
+              >
+                <PhotorealAvatar size={124} />
+              </span>
               <DialogPrimitive.Title className="type-big mt-14 max-w-[300px] text-balance font-semibold">
                 Say everything you need to do
               </DialogPrimitive.Title>

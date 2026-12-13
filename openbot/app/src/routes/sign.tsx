@@ -2,8 +2,13 @@ import { useQuery } from "@tanstack/react-query";
 import { createFileRoute, redirect } from "@tanstack/react-router";
 import { motion, useReducedMotion } from "motion/react";
 import { useState } from "react";
-import { MicOrb } from "@/components/duet/mic-orb";
+import { PhotorealAvatar } from "@/components/agents/abstract-avatar";
 import { ProviderLogo } from "@/components/auth/provider-logo";
+import {
+  RouteError,
+  RoutePending,
+  safeErrorMessage,
+} from "@/components/shell/route-states";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Separator } from "@/components/ui/separator";
@@ -28,6 +33,8 @@ const ENTRANCE_STAGGER_SECONDS = 0.08;
 const ENTRANCE_OFFSET = "translateY(12px)";
 
 export const Route = createFileRoute("/sign")({
+  pendingComponent: RoutePending,
+  errorComponent: RouteError,
   /*
    * `?flow_id=` is the handle a brokered authorization arrived with, sent here when its session had
    * lapsed. It is a value to carry back, never a place to go: see `resumeUrlFor`.
@@ -102,9 +109,10 @@ function SignScreen() {
       );
     } catch (caughtError) {
       setError(
-        caughtError instanceof Error
-          ? caughtError.message
-          : "No company sign-in is set up for that address.",
+        safeErrorMessage(
+          caughtError,
+          "No company sign-in is set up for that address.",
+        ),
       );
       setOpening(null);
     }
@@ -122,9 +130,10 @@ function SignScreen() {
       );
     } catch (caughtError) {
       setError(
-        caughtError instanceof Error
-          ? caughtError.message
-          : `Couldn't open ${providerName(provider)} sign-in. Try again.`,
+        safeErrorMessage(
+          caughtError,
+          `Couldn't open ${providerName(provider)} sign-in. Try again.`,
+        ),
       );
       setOpening(null);
     }
@@ -142,7 +151,7 @@ function SignScreen() {
          * that configured three has three, and none of them is the recommended one.
          */
         <Button
-          className="h-10 w-full justify-start gap-3 px-3 tracking-tight"
+          className="min-h-11 w-full justify-start gap-3 px-3 tracking-tight"
           disabled={opening !== null}
           key={provider}
           onClick={() => handleSignIn(provider)}
@@ -189,7 +198,7 @@ function SignScreen() {
           variants={{ hidden, shown }}
           className="flex items-center justify-center"
         >
-          <MicOrb size={56} />
+          <PhotorealAvatar size={56} />
         </motion.div>
         <motion.h1
           className="text-2xl font-medium tracking-tight text-center mt-8"
@@ -212,9 +221,22 @@ function SignScreen() {
           {providers.length > 0 && !options?.ssoRequired ? (
             providerButtons
           ) : options?.sso || options?.ssoRequired ? null : (
-            <p className="text-center text-sm text-muted-foreground">
-              Sign-in isn't set up yet. An admin has to set it up first.
-            </p>
+            <div className="text-center">
+              <p className="text-sm text-muted-foreground">
+                Sign-in isn&apos;t set up yet. An admin has to set it up first.
+              </p>
+              <button
+                className="mt-3 min-h-11 rounded-full bg-duet-tile px-5 font-medium text-duet-ink focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-duet-accent/40"
+                onClick={() => window.location.reload()}
+                type="button"
+              >
+                Check again
+              </button>
+              <p className="mt-2 text-sm text-muted-foreground">
+                If this keeps happening, ask your admin to check the sign-in
+                setup for this deployment.
+              </p>
+            </div>
           )}
           {/*
            * The way in for a company that runs its own identity provider.
@@ -231,8 +253,16 @@ function SignScreen() {
                   <Separator className="flex-1" />
                 </div>
               ) : null}
+              <label
+                className="mb-1 block text-left text-sm font-medium"
+                htmlFor="sso-email"
+              >
+                Work email
+              </label>
               <Input
                 autoComplete="email"
+                className="min-h-11"
+                id="sso-email"
                 onChange={(event) => setEmail(event.target.value)}
                 placeholder="you@company.com"
                 required
@@ -240,7 +270,7 @@ function SignScreen() {
                 value={email}
               />
               <Button
-                className="mt-2 h-10 w-full tracking-tight"
+                className="mt-2 min-h-11 w-full tracking-tight"
                 disabled={opening !== null || email.trim().length === 0}
                 size="lg"
                 type="submit"
@@ -255,7 +285,7 @@ function SignScreen() {
           {/* The administrators' audited break-glass while SSO is required; everybody else is refused. */}
           {options?.ssoRequired && providers.length > 0 ? (
             <details className="mt-4 text-sm">
-              <summary className="cursor-pointer text-center text-muted-foreground">
+              <summary className="flex min-h-11 cursor-pointer items-center justify-center text-center text-muted-foreground">
                 Admin sign-in
               </summary>
               <div className="mt-3">{providerButtons}</div>

@@ -124,7 +124,7 @@ const MAX_HEIGHT_PX = 220;
 /**
  * Tracks the compact `text-sm` line box so PromptArea stays vertically centered in one row.
  */
-const COMPACT_MIN_HEIGHT_PX = 19;
+const COMPACT_MIN_HEIGHT_PX = 32;
 const COMPACT_MAX_HEIGHT_PX = 96;
 
 export type ComposerProps = {
@@ -1530,7 +1530,9 @@ export function Composer({
   const filePicker = attachmentsEnabled ? (
     <input
       accept={FILE_PICKER_ACCEPT}
+      aria-hidden="true"
       className="sr-only"
+      tabIndex={-1}
       // The input the `+` button clicks, shut along with it: a `click()` on a disabled input opens
       // no dialog, so the door is closed even to a caller that reaches past the button for the ref.
       disabled={disabled}
@@ -1605,7 +1607,7 @@ export function Composer({
                * The film's composer: a white pill floating on a soft shadow, its controls on the
                * bottom line. No ring when it has the caret; the caret says so.
                */
-              "duet-face flex min-h-[54px] flex-col rounded-[27px] p-[9px]",
+              "duet-face flex min-h-[54px] flex-col rounded-[27px] p-[9px] focus-within:ring-3 focus-within:ring-duet-accent/40",
               glass
                 ? "duet-glass shadow-duet-glass"
                 : "bg-duet-card shadow-duet-float",
@@ -1711,7 +1713,7 @@ export function Composer({
       {tooManyStagedNotice}
       <form
         aria-busy={isBusy}
-        className="overflow-hidden rounded-2xl border border-border bg-card"
+        className="overflow-hidden rounded-2xl border border-border bg-card focus-within:ring-3 focus-within:ring-duet-accent/40"
         onSubmit={handleFormSubmit}
       >
         <DictationSurface
@@ -1750,7 +1752,7 @@ export function Composer({
             {attachmentsEnabled ? (
               <Button
                 aria-label="Attach a file"
-                className="size-7 rounded-full p-0"
+                className="size-11 rounded-full p-0"
                 disabled={disabled}
                 onClick={() => fileInputRef.current?.click()}
                 type="button"

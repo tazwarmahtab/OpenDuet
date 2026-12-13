@@ -52,6 +52,8 @@ export type ActiveItem<Row extends OtherRow> =
       need: string;
       /** The line under it: "You asked", or where it came from. */
       tag: string;
+      /** A pending approval in this task, surfaced for deciding in place. */
+      request?: ApprovalRequest;
     }
   | {
       kind: "request";
@@ -236,6 +238,7 @@ export function activeGroups<Row extends OtherRow>(input: {
       status,
       need: needOf(status, waits, task),
       tag: taskTag(task),
+      ...(waits?.request ? { request: waits.request } : {}),
     });
   }
   for (const request of looseRequests)

@@ -13,6 +13,10 @@ import { ConversationView } from "@/components/channels/conversation-view";
 import { seedMessage } from "@/components/channels/transcript-messages";
 import { usePageChrome } from "@/components/shell/page-chrome";
 import {
+  LoadingState,
+  safeErrorMessage,
+} from "@/components/shell/route-states";
+import {
   Combobox,
   ComboboxChip,
   ComboboxChips,
@@ -103,6 +107,7 @@ function RouteComponent() {
         : null;
   /** Bots picked in the To: field, in the order they will answer; the URL's Bot until one is picked. */
   const [picked, setPicked] = useState<AgentProfile[] | null>(null);
+  const [inputValue, setInputValue] = useState("");
   const selected = picked ?? (chosen ? [chosen] : []);
   const anchor = useComboboxAnchor();
   const recipients: Recipient[] = selected.map((profile) => ({
@@ -121,12 +126,20 @@ function RouteComponent() {
    */
   usePageChrome({ title: "New conversation", column: "phone" });
 
-  if (profiles === undefined && !rosterError) return null;
+  if (profiles === undefined && !rosterError)
+    return (
+      <div className="pt-[88px]">
+        <h1 className="sr-only">New conversation</h1>
+        <LoadingState label="Loading your Bots" rows={3} />
+      </div>
+    );
 
   const toField = (
     <div className="duet-face mb-2 flex min-h-12 flex-row items-center rounded-[var(--duet-radius-field)] bg-duet-tile px-4">
       <span className="type-sub text-duet-ink-2">To:</span>
       <Combobox
+        inputValue={inputValue}
+        onInputValueChange={setInputValue}
         // Do not auto-open when the recipient came from the URL; the field is already answered.
         defaultOpen={!chosen && !loadError && !waitingForUrlAgent}
         autoHighlight
@@ -140,6 +153,7 @@ function RouteComponent() {
         onValueChange={(next: AgentProfile[], details) => {
           const kept = toFieldChange(selected, next, details.reason);
           setPicked(kept);
+          setInputValue("");
           // The first Bot stays in the URL so a reload keeps the conversation's recipient; the
           // rest of a group lives in the page. Not a separate navigation history entry.
           void navigate({
@@ -182,7 +196,7 @@ function RouteComponent() {
           <ComboboxEmpty>No Bots found.</ComboboxEmpty>
           <ComboboxList>
             {(item: AgentProfile) => (
-              <ComboboxItem key={item.id} value={item} className="h-10">
+              <ComboboxItem key={item.id} value={item} className="min-h-11">
                 <ChannelAvatar participantIds={[item.id]} size={24} />
                 {item.name}
                 <span className="truncate text-muted-foreground ml-1">
@@ -197,65 +211,70 @@ function RouteComponent() {
   );
 
   return (
-    <ConversationView
-      inShell
-      lead={toField}
-      // Choosing a coworker answers the "To:" field, so the message is what remains: the caret
-      // lands in the composer the moment a recipient exists, whether picked here or in the URL.
-      autoFocus
-      // Commands must be loaded before the first channel message is sent.
-      commands={skillCommands}
-      disabled={
-        Boolean(loadError) || waitingForUrlAgent || recipients.length === 0
-      }
-      messages={sent ? [sent] : []}
-      notice={
-        loadError || error ? (
-          <p className="type-sub pb-2 text-duet-red" role="alert">
-            {loadError ?? error}
-          </p>
-        ) : null
-      }
-      onSubmit={async (draft) => {
-        const recipient = recipients[0];
-        if (!recipient || !canSend(recipients, draft.text)) return;
-        if (group) {
+    <>
+      <h1 className="sr-only">New conversation</h1>
+      <ConversationView
+        inShell
+        lead={toField}
+        // Choosing a coworker answers the "To:" field, so the message is what remains: the caret
+        // lands in the composer the moment a recipient exists, whether picked here or in the URL.
+        autoFocus
+        // Commands must be loaded before the first channel message is sent.
+        commands={skillCommands}
+        disabled={
+          Boolean(loadError) || waitingForUrlAgent || recipients.length === 0
+        }
+        messages={sent ? [sent] : []}
+        notice={
+          loadError || error ? (
+            <p className="type-sub pb-2 text-duet-red" role="alert">
+              {loadError ?? error}
+            </p>
+          ) : null
+        }
+        onSubmit={async (draft) => {
+          const recipient = recipients[0];
+          if (!recipient || !canSend(recipients, draft.text)) return;
+          if (group) {
+            setError(null);
+            try {
+              await startGroup(
+                recipients.map((entry) => entry.id),
+                draft.text,
+              );
+            } catch (caught) {
+              setError(
+                safeErrorMessage(
+                  caught,
+                  "Couldn't start the group. Try again.",
+                ),
+              );
+              throw caught;
+            }
+            return;
+          }
+
           setError(null);
+          setSent(seedMessage(draft.text, newId()));
+
           try {
-            await startGroup(
-              recipients.map((entry) => entry.id),
-              draft.text,
-            );
+            // Recorded, then started: a coworker picked here is as much a choice as an `@` on the
+            // home screen, and the trail has to say so for both.
+            await startChosen(recipient.id, draft.text);
           } catch (caught) {
+            // Preserve the unsent draft when channel creation fails.
+            setSent(null);
             setError(
-              caught instanceof Error
-                ? caught.message
-                : "Couldn't start the group. Try again.",
+              safeErrorMessage(
+                caught,
+                "Couldn't start the conversation. Try again.",
+              ),
             );
             throw caught;
           }
-          return;
-        }
-
-        setError(null);
-        setSent(seedMessage(draft.text, newId()));
-
-        try {
-          // Recorded, then started: a coworker picked here is as much a choice as an `@` on the
-          // home screen, and the trail has to say so for both.
-          await startChosen(recipient.id, draft.text);
-        } catch (caught) {
-          // Preserve the unsent draft when channel creation fails.
-          setSent(null);
-          setError(
-            caught instanceof Error
-              ? caught.message
-              : "Couldn't start the conversation. Try again.",
-          );
-          throw caught;
-        }
-      }}
-      pending={pending}
-    />
+        }}
+        pending={pending}
+      />
+    </>
   );
 }

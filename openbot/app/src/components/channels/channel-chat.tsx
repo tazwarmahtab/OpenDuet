@@ -89,6 +89,13 @@ import {
   voiceArchiveContext,
   withVoiceChats,
 } from "@/lib/voice/archive";
+import {
+  consumePendingVoice,
+  hasPendingVoice,
+  OPEN_VOICE_EVENT,
+  publishVoicePresence,
+  VOICE_AT_REST,
+} from "@/lib/loy-presence/dock-bridge";
 import { useVoiceCall } from "@/lib/voice/use-voice-call";
 import { queryClient } from "@/query-client";
 import { newId } from "../../lib/new-id";
@@ -1434,6 +1441,42 @@ export function ChannelChat({
       return answer;
     },
   });
+  /*
+   * The Loy dock's Voice button (unit J) opens this conversation's real voice
+   * widget: directly when this screen is already showing, or via a pending
+   * request consumed here after the dock navigates to Chat. The widget's real
+   * state is published back for the dock's presence ring, and reset on leave
+   * so the ring never claims a call that ended with the screen.
+   */
+  const callRef = useRef(call);
+  callRef.current = call;
+  useEffect(() => {
+    const open = () => {
+      if (callRef.current.available && callRef.current.supported) {
+        callRef.current.open();
+      }
+    };
+    window.addEventListener(OPEN_VOICE_EVENT, open);
+    return () => window.removeEventListener(OPEN_VOICE_EVENT, open);
+  }, []);
+  // A pending dock tap waits until voice is actually available on this
+  // deployment, rather than being consumed by a mount that cannot honour it.
+  const voiceAvailable = call.available;
+  const voiceSupported = call.supported;
+  useEffect(() => {
+    if (voiceAvailable && voiceSupported && hasPendingVoice()) {
+      consumePendingVoice();
+      callRef.current.open();
+    }
+  }, [voiceAvailable, voiceSupported]);
+  useEffect(() => {
+    publishVoicePresence({
+      phase: call.state.phase,
+      listening: call.state.listening,
+      speaking: call.state.speaking,
+    });
+  }, [call.state.phase, call.state.listening, call.state.speaking]);
+  useEffect(() => () => publishVoicePresence(VOICE_AT_REST), []);
   const stopTask = () => {
     awaitingReply.current = false;
     stopEpoch.current++;

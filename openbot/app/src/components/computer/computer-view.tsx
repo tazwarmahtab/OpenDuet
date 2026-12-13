@@ -1,15 +1,15 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { DuetIcon } from "@/components/duet/icons";
 import { Tile } from "@/components/duet/kit";
 import { supplySecret } from "@/lib/computers/control";
-import { appConfig } from "@/lib/generated/application-config";
 import {
   readPageFrame,
   readScreenshot,
   type Screenshot,
 } from "@/lib/computers/screen";
 import { useComputerControl } from "@/lib/computers/use-control";
+import { appConfig } from "@/lib/generated/application-config";
 import { ChannelAvatar } from "../channels/avatar";
 import { ComputerControlButton } from "./computer-controls";
 import { DemonstrationRecorder } from "./demonstration-recorder";
@@ -224,6 +224,10 @@ export function ComputerView({
   const [expanded, setExpanded] = useState(false);
   const [streamProblem, setStreamProblem] = useState<string | null>(null);
   const [retryKey, setRetryKey] = useState(0);
+  const secretId = useId();
+  const dialogRef = useRef<HTMLDivElement>(null);
+  const closeRef = useRef<HTMLButtonElement>(null);
+  const returnFocusRef = useRef<HTMLElement | null>(null);
   /**
    * A finished turn is history, and history is not polled.
    *
@@ -375,11 +379,35 @@ export function ComputerView({
   // Escape is bound to the window so it works regardless of overlay focus.
   useEffect(() => {
     if (!expanded) return;
+    returnFocusRef.current =
+      document.activeElement instanceof HTMLElement
+        ? document.activeElement
+        : null;
+    closeRef.current?.focus();
     const onKey = (event: KeyboardEvent) => {
       if (event.key === "Escape") setExpanded(false);
+      if (event.key !== "Tab" || !dialogRef.current) return;
+      const focusables = [
+        ...dialogRef.current.querySelectorAll<HTMLElement>(
+          'a[href], button:not([disabled]), input:not([disabled]), [tabindex]:not([tabindex="-1"])',
+        ),
+      ].filter((el) => el.offsetParent !== null);
+      if (focusables.length === 0) return;
+      const first = focusables[0];
+      const last = focusables[focusables.length - 1];
+      if (event.shiftKey && document.activeElement === first) {
+        event.preventDefault();
+        last?.focus();
+      } else if (!event.shiftKey && document.activeElement === last) {
+        event.preventDefault();
+        first?.focus();
+      }
     };
     window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      returnFocusRef.current?.focus();
+    };
   }, [expanded]);
 
   // Always render the card frame; help/secret controls live below the conditional picture.
@@ -500,7 +528,7 @@ export function ComputerView({
           <div className="px-3 pb-2 text-sm">
             <button
               type="button"
-              className="underline"
+              className="inline-flex min-h-11 items-center px-2 underline"
               disabled={changingControl}
               onClick={() => void changeControl?.("cancel")}
             >
@@ -554,7 +582,7 @@ export function ComputerView({
           >
             <div className="flex items-center gap-3">
               <Tile icon="lock" tone="violet" />
-              <label className="min-w-0" htmlFor="openbot-secret">
+              <label className="min-w-0" htmlFor={secretId}>
                 <span className="type-row block font-semibold">
                   {secretHost ?? "The page"} needs {control.secretWanted}
                 </span>
@@ -565,7 +593,7 @@ export function ComputerView({
             </div>
             <div className="mt-3 flex h-12 items-center gap-2 rounded-2xl px-4 shadow-[inset_0_0_0_2px_var(--duet-violet)]">
               <input
-                id="openbot-secret"
+                id={secretId}
                 type="password"
                 value={secret}
                 onChange={(event) => setSecret(event.target.value)}
@@ -631,7 +659,8 @@ export function ComputerView({
               role="dialog"
               aria-modal="true"
               aria-label="The Bot's screen"
-              className="fixed inset-0 z-50 flex flex-col items-center justify-center p-4 sm:p-8"
+              className="fixed inset-0 z-50 flex flex-col items-center justify-center p-2 sm:p-8"
+              ref={dialogRef}
             >
               {/*
                 Backdrop closes only while read-only; during driving, Escape remains the exit. A
@@ -646,12 +675,26 @@ export function ComputerView({
                 className={`absolute inset-0 bg-black/80 ${wheelHere ? "cursor-default" : "cursor-zoom-out"}`}
               />
               {/* A card holding the screen, with who and the wheel centered beneath it. */}
-              <div className="relative flex w-full max-w-[70vw] min-w-0 flex-col rounded-2xl bg-background p-4 shadow-2xl">
+              <div className="relative flex w-full max-w-[min(1100px,calc(100vw-16px))] sm:max-w-[min(1100px,calc(100vw-64px))] min-w-0 flex-col rounded-2xl bg-background p-4 shadow-2xl">
                 {/*
                   Overlay uses the live socket; the inline card keeps low-cost polling. With no page
                   to draw it reserves the same frame and says the same thing the card does — the
                   wheel below is the reason this view opens at all in that state.
                 */}
+                <div className="mb-2 flex items-center justify-between gap-3">
+                  <span className="min-w-0 truncate text-sm font-medium">
+                    The Bot&apos;s screen
+                  </span>
+                  <button
+                    aria-label="Close the Bot's screen"
+                    className="grid size-11 shrink-0 place-items-center rounded-full bg-muted focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-duet-accent/40"
+                    onClick={() => setExpanded(false)}
+                    ref={closeRef}
+                    type="button"
+                  >
+                    <DuetIcon name="x" size={20} />
+                  </button>
+                </div>
                 <div
                   className={`relative max-h-[75vh] min-h-0 overflow-auto rounded-xl ${showLiveScreen ? "bg-black" : "bg-muted"}`}
                 >
@@ -690,7 +733,7 @@ export function ComputerView({
                           <span>{streamProblem}</span>
                           <button
                             type="button"
-                            className="underline"
+                            className="inline-flex min-h-11 items-center px-3 underline"
                             onClick={() => {
                               setStreamProblem(null);
                               setRetryKey((value) => value + 1);

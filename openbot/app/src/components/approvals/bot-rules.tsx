@@ -6,6 +6,7 @@ import {
   PageRows,
   PageSection,
 } from "@/components/layout/page-shell";
+import { LoadingState } from "@/components/shell/route-states";
 import { Separator } from "@/components/ui/separator";
 import {
   approvalInboxOptions,
@@ -30,7 +31,8 @@ export function BotApprovalRules({ agentId }: { agentId: string }) {
   );
   const revoke = useMutation(revokeApprovalRuleMutationOptions(queryClient));
   const error = inbox.error ?? changeRule.error ?? revoke.error;
-  if (inbox.isPending && !error) return null;
+  if (inbox.isPending && !error)
+    return <LoadingState label="Loading" rows={2} />;
   const rulesOff = inbox.data?.team?.customRulesEnabled === false;
   // Rules naming this Bot, including a pattern that covers it; rules for every Bot are in Settings.
   const mine = (inbox.data?.rules ?? []).filter(

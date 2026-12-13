@@ -12,6 +12,7 @@ import {
   PageRows,
   PageSection,
 } from "@/components/layout/page-shell";
+import { LoadingState } from "@/components/shell/route-states";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -86,7 +87,9 @@ export function SuggestionsInbox({
   if (agentId !== undefined && shown.length === 0) return null;
   return (
     <PageSection title="Suggested next steps">
-      {suggestions.isPending ? null : suggestions.error ? (
+      {suggestions.isPending ? (
+        <LoadingState label="Loading" rows={2} />
+      ) : suggestions.error ? (
         <p role="alert" className="mt-4 text-destructive text-sm">
           {suggestions.error.message}
         </p>
@@ -202,7 +205,9 @@ export function ProactiveResearchSettings({
       description="On by default once you start a conversation with just this Bot: it looks through the apps it can already read every four hours, forms memories for you to review and suggests next steps. It can only read: it cannot send messages, change anything in an app, or use a browser or computer. Turn it off or remove it and it stays that way."
       title="Background research"
     >
-      {settings.isPending ? null : settings.error ? (
+      {settings.isPending ? (
+        <LoadingState label="Loading" rows={2} />
+      ) : settings.error ? (
         <p role="alert" className="mt-4 text-destructive text-sm">
           {settings.error.message}
         </p>

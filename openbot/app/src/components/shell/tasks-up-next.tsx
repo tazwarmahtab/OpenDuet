@@ -1,15 +1,17 @@
 import { useInfiniteQuery, useMutation, useQuery } from "@tanstack/react-query";
 import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useState } from "react";
-import { DuetIcon } from "@/components/duet/icons";
 import { ChannelTagOf } from "@/components/duet/channel-tag";
+import { DuetIcon } from "@/components/duet/icons";
 import { DuetCard, Tile } from "@/components/duet/kit";
+import { LoadingState } from "@/components/shell/route-states";
 import type { AgentProfile } from "@/lib/agents/queries";
 import { cancelFollowUpMutationOptions } from "@/lib/bot-lifecycle/mutations";
 import { botActivityQueryOptions } from "@/lib/bot-lifecycle/queries";
 import { createChannelMutationOptions } from "@/lib/channels/mutations";
 import { ONGOING_SEARCH_LIMIT, ongoingChannel } from "@/lib/channels/ongoing";
 import { channelListQueryOptions } from "@/lib/channels/queries";
+import { DURATION, EASE_OUT } from "@/lib/motion";
 import {
   changeProactiveSettingMutationOptions,
   type ProactiveSetting,
@@ -20,7 +22,6 @@ import {
   resolveSuggestionMutationOptions,
   turnOnResearchMutationOptions,
 } from "@/lib/proactive";
-import { DURATION, EASE_OUT } from "@/lib/motion";
 import { useReducedMotionPreference } from "@/lib/reduced-motion";
 import { matchesSearch, type SortOrder, sortByTime } from "@/lib/tasks/groups";
 import { queryClient } from "@/query-client";
@@ -99,7 +100,7 @@ export function UpNextView({
   const botName = (id: string) =>
     agents?.find((agent) => agent.id === id)?.name ?? "Your Bot";
 
-  if (suggestions.isPending) return null;
+  if (suggestions.isPending) return <LoadingState label="Loading" rows={2} />;
   const open = suggestions.data ?? [];
   const shown = sortByTime(
     open

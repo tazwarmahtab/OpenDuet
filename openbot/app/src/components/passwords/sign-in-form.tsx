@@ -8,6 +8,10 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useId, useState } from "react";
 import { PageRows, PageSection } from "@/components/layout/page-shell";
+import {
+  LoadingState,
+  safeErrorMessage,
+} from "@/components/shell/route-states";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
@@ -71,11 +75,14 @@ export function SignInForm({ requestId }: { requestId: string }) {
   const [save, setSave] = useState(false);
   const id = useId();
 
-  if (request.isPending) return null;
+  if (request.isPending) return <LoadingState label="Loading" rows={2} />;
   if (request.error)
     return (
       <p className="text-destructive text-sm" role="alert">
-        {request.error.message}
+        {safeErrorMessage(
+          request.error,
+          "Couldn't load this sign-in. Try again.",
+        )}
       </p>
     );
   const data = request.data;
@@ -126,6 +133,7 @@ export function SignInForm({ requestId }: { requestId: string }) {
           <label className="flex flex-col gap-1 text-sm" htmlFor={`${id}-code`}>
             Verification code
             <Input
+              className="min-h-11"
               id={`${id}-code`}
               autoComplete="one-time-code"
               inputMode="numeric"
@@ -138,15 +146,23 @@ export function SignInForm({ requestId }: { requestId: string }) {
           </label>
           {failure || data.outcome ? (
             <p className="text-destructive text-sm" role="alert">
-              {failure?.message ?? data.outcome}
+              {failure
+                ? safeErrorMessage(failure, "That didn't work. Try again.")
+                : data.outcome}
             </p>
           ) : null}
           <div className="flex flex-wrap gap-2">
-            <Button size="sm" type="submit" disabled={busy || !code.trim()}>
+            <Button
+              className="min-h-11"
+              size="sm"
+              type="submit"
+              disabled={busy || !code.trim()}
+            >
               <IconShieldCheck />
               {submitCode.isPending ? "Checking…" : "Finish signing in"}
             </Button>
             <Button
+              className="min-h-11"
               size="sm"
               type="button"
               variant="outline"
@@ -157,6 +173,7 @@ export function SignInForm({ requestId }: { requestId: string }) {
               Take over to finish
             </Button>
             <Button
+              className="min-h-11"
               size="sm"
               type="button"
               variant="ghost"
@@ -178,6 +195,7 @@ export function SignInForm({ requestId }: { requestId: string }) {
       >
         <div className="flex flex-wrap gap-2">
           <Button
+            className="min-h-11"
             size="sm"
             variant="outline"
             render={
@@ -187,6 +205,7 @@ export function SignInForm({ requestId }: { requestId: string }) {
             Open the Bot's browser
           </Button>
           <Button
+            className="min-h-11"
             size="sm"
             disabled={busy}
             onClick={() => finish.mutate(requestId)}
@@ -194,6 +213,7 @@ export function SignInForm({ requestId }: { requestId: string }) {
             {finish.isPending ? "Finishing…" : "I've signed in"}
           </Button>
           <Button
+            className="min-h-11"
             size="sm"
             variant="ghost"
             disabled={busy}
@@ -204,7 +224,7 @@ export function SignInForm({ requestId }: { requestId: string }) {
         </div>
         {failure ? (
           <p className="mt-2 text-destructive text-sm" role="alert">
-            {failure.message}
+            {safeErrorMessage(failure, "That didn't work. Try again.")}
           </p>
         ) : null}
       </PageSection>
@@ -236,6 +256,7 @@ export function SignInForm({ requestId }: { requestId: string }) {
                   </ItemContent>
                   <ItemActions>
                     <Button
+                      className="min-h-11"
                       size="sm"
                       disabled={busy}
                       onClick={() =>
@@ -286,6 +307,7 @@ export function SignInForm({ requestId }: { requestId: string }) {
           >
             Username or email
             <Input
+              className="min-h-11"
               id={`${id}-username`}
               autoComplete="username"
               name="username"
@@ -299,6 +321,7 @@ export function SignInForm({ requestId }: { requestId: string }) {
           >
             Password
             <Input
+              className="min-h-11"
               id={`${id}-password`}
               autoComplete="current-password"
               name="password"
@@ -323,15 +346,21 @@ export function SignInForm({ requestId }: { requestId: string }) {
           ) : null}
           {failure ? (
             <p className="text-destructive text-sm" role="alert">
-              {failure.message}
+              {safeErrorMessage(failure, "That didn't work. Try again.")}
             </p>
           ) : null}
           <div className="flex flex-wrap gap-2">
-            <Button size="sm" type="submit" disabled={busy || !password}>
+            <Button
+              className="min-h-11"
+              size="sm"
+              type="submit"
+              disabled={busy || !password}
+            >
               <IconLock />
               {submit.isPending ? "Signing in…" : "Sign in"}
             </Button>
             <Button
+              className="min-h-11"
               size="sm"
               type="button"
               variant="outline"
@@ -342,6 +371,7 @@ export function SignInForm({ requestId }: { requestId: string }) {
               Take over to sign in
             </Button>
             <Button
+              className="min-h-11"
               size="sm"
               type="button"
               variant="ghost"

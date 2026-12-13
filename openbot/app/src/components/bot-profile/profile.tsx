@@ -12,6 +12,10 @@ import { AbstractAvatar } from "@/components/agents/abstract-avatar";
 import { BotNeedsYou } from "@/components/approvals/waiting";
 import { PageRows, PageSection } from "@/components/layout/page-shell";
 import { SharedAppNotice } from "@/components/plugins/shared-app-notice";
+import {
+  LoadingState,
+  safeErrorMessage,
+} from "@/components/shell/route-states";
 import { SuggestionsInbox } from "@/components/suggestions/proactive-panel";
 import { Button } from "@/components/ui/button";
 import {
@@ -99,13 +103,23 @@ export function BotProfile({
       <SuggestionsInbox agentId={agent.id} />
 
       <PageSection title="For you">
+        {pause.error || notify.error ? (
+          <p className="mt-2 text-destructive text-sm" role="alert">
+            {safeErrorMessage(
+              pause.error ?? notify.error,
+              "Couldn't save that change. Try again.",
+            )}
+          </p>
+        ) : null}
         {/* Whether this Bot's Shared-app calls are being refused right now, with the button that
             asks an administrator. About its present reach, so it lives here, not only where
             publishing happens. */}
         {agent.canManage ? (
           <SharedAppNotice botId={agent.id} reason="publish" />
         ) : null}
-        {lifecycle.isPending ? null : lifecycle.error ? (
+        {lifecycle.isPending ? (
+          <LoadingState label="Loading" rows={2} />
+        ) : lifecycle.error ? (
           <p className="mt-4 text-destructive text-sm" role="alert">
             Couldn't load this Bot's settings. Reload the page.
           </p>
@@ -198,6 +212,7 @@ export function BotProfile({
                           setPermission("unsupported");
                         }
                       }}
+                      className="min-h-11"
                       size="sm"
                       variant="outline"
                     >

@@ -401,7 +401,7 @@ function Queued({
                * and read as "Remove queued message:", which is the same nothing three times over.
                */
               aria-label={`Remove queued message: ${describeParked(text, files)}`}
-              className="ml-2 underline underline-offset-2 hover:text-foreground focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
+              className="ml-2 inline-flex min-h-11 items-center px-1 underline underline-offset-2 hover:text-foreground focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
               onClick={onRemove}
               type="button"
             >

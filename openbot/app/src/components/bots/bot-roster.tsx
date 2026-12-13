@@ -12,6 +12,7 @@ import {
   PageRows,
   PageSection,
 } from "@/components/layout/page-shell";
+import { LoadingState } from "@/components/shell/route-states";
 import { Button } from "@/components/ui/button";
 import {
   Item,
@@ -41,7 +42,7 @@ export function BotRoster() {
   const attention = useQuery(botAttentionQueryOptions());
   const byId = new Map((attention.data ?? []).map((bot) => [bot.agentId, bot]));
 
-  if (agents.isPending) return null;
+  if (agents.isPending) return <LoadingState label="Loading" rows={2} />;
   // Only when nothing ever loaded: a failed background refetch keeps the roster it had.
   if (agents.data === undefined) {
     return (
@@ -114,14 +115,25 @@ function HiddenSection({
   return (
     <PageSection
       action={
-        <Button onClick={() => setOpen(!open)} size="sm" variant="ghost">
+        <Button
+          aria-controls="hidden-bots"
+          aria-expanded={open}
+          className="min-h-11"
+          onClick={() => setOpen(!open)}
+          size="sm"
+          variant="ghost"
+        >
           {open ? "Hide" : "Show"}
         </Button>
       }
       description={`${agents.length} ${agents.length === 1 ? "Bot" : "Bots"} you hid. Only your list changes.`}
       title="Hidden"
     >
-      {open ? <RosterRows agents={agents} byId={byId} /> : null}
+      {open ? (
+        <div id="hidden-bots">
+          <RosterRows agents={agents} byId={byId} />
+        </div>
+      ) : null}
     </PageSection>
   );
 }
@@ -165,7 +177,11 @@ function RosterRows({
               </ItemContent>
               <ItemActions>
                 {state && needsInput(state) > 0 ? (
-                  <span className="type-caption grid h-[18px] min-w-[18px] place-items-center rounded-full bg-duet-accent px-1.5 font-medium text-duet-on-accent tabular-nums">
+                  <span
+                    aria-label={`${needsInput(state)} waiting for you`}
+                    className="type-caption grid h-[18px] min-w-[18px] place-items-center rounded-full bg-duet-accent px-1.5 font-medium text-duet-on-accent tabular-nums"
+                    role="status"
+                  >
                     {needsInput(state)}
                   </span>
                 ) : null}

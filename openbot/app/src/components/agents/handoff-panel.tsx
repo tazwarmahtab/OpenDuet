@@ -7,6 +7,10 @@ import {
   PageSection,
 } from "@/components/layout/page-shell";
 import {
+  LoadingState,
+  safeErrorMessage,
+} from "@/components/shell/route-states";
+import {
   Item,
   ItemActions,
   ItemContent,
@@ -51,7 +55,26 @@ export function HandoffPanel({ agentId }: { agentId: string }) {
   const hiddenAgents = useQuery(agentListQueryOptions(true));
   const setGrant = useMutation(setHandoffGrantMutationOptions(queryClient));
 
-  if (handoff.isPending || !handoff.data) return null;
+  if (handoff.isPending)
+    return <LoadingState label="Loading handoff settings" rows={2} />;
+  if (handoff.error || !handoff.data)
+    return (
+      <PageSection title="Bots it can ask">
+        <p className="text-destructive text-sm" role="alert">
+          {safeErrorMessage(
+            handoff.error,
+            "Couldn't load handoff settings. Try again.",
+          )}
+        </p>
+        <button
+          className="mt-3 min-h-11 rounded-full bg-duet-tile px-5 font-medium text-duet-ink focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-duet-accent/40"
+          onClick={() => void handoff.refetch()}
+          type="button"
+        >
+          Try again
+        </button>
+      </PageSection>
+    );
   const { enabled, canGrant, reachable, grantable } = handoff.data;
 
   // A Bot may not be granted itself, and the server refuses it, so it is not offered here either.
@@ -96,11 +119,28 @@ export function HandoffPanel({ agentId }: { agentId: string }) {
 
       {setGrant.error ? (
         <p className="mt-4 text-destructive text-sm" role="alert">
-          {setGrant.error.message}
+          {safeErrorMessage(
+            setGrant.error,
+            "Couldn't save that change. Try again.",
+          )}
         </p>
       ) : null}
 
-      {grantable && total === 0 ? (
+      {agents.error || hiddenAgents.error ? (
+        <p className="mt-4 text-destructive text-sm" role="alert">
+          Couldn&apos;t load your Bots, so this list may be incomplete.{" "}
+          <button
+            className="min-h-11 underline"
+            onClick={() => {
+              void agents.refetch();
+              void hiddenAgents.refetch();
+            }}
+            type="button"
+          >
+            Try again
+          </button>
+        </p>
+      ) : grantable && total === 0 ? (
         <PageEmpty>
           No other Bots yet. When there are more, you can let this Bot ask them
           here.

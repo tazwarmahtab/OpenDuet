@@ -1,6 +1,7 @@
 import { IconUser, IconUsers } from "@tabler/icons-react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Fragment, useState } from "react";
+import { safeErrorMessage } from "@/components/shell/route-states";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -45,7 +46,19 @@ export function GroupPeopleButton({ channelId }: { channelId: string }) {
   const [open, setOpen] = useState(false);
   const [email, setEmail] = useState("");
   const people = group.data?.people ?? [];
-  if (!group.data) return null;
+  if (!group.data)
+    return (
+      <Button
+        aria-label="People in this group, loading"
+        className="duet-glass min-h-11 rounded-full px-3 shadow-duet-glass"
+        disabled
+        size="sm"
+        variant="ghost"
+      >
+        <IconUsers />
+        People
+      </Button>
+    );
   const iCreated = people.some(
     (person) => person.creator && person.userId === me?.id,
   );
@@ -54,7 +67,8 @@ export function GroupPeopleButton({ channelId }: { channelId: string }) {
   return (
     <>
       <Button
-        className="ml-auto"
+        title="People in this group"
+        className="duet-glass min-h-11 rounded-full px-3 shadow-duet-glass"
         onClick={() => setOpen(true)}
         size="sm"
         variant="ghost"
@@ -101,6 +115,7 @@ export function GroupPeopleButton({ channelId }: { channelId: string }) {
                             }
                             disabled={remove.isPending}
                             onClick={() => remove.mutate(person.userId)}
+                            className="min-h-11"
                             size="sm"
                             variant="outline"
                           >
@@ -122,12 +137,14 @@ export function GroupPeopleButton({ channelId }: { channelId: string }) {
             >
               <Input
                 aria-label="Their email"
+                className="min-h-11"
                 onChange={(event) => setEmail(event.target.value)}
                 placeholder="Add someone by email"
                 type="email"
                 value={email}
               />
               <Button
+                className="min-h-11"
                 disabled={!email.trim() || add.isPending}
                 size="sm"
                 type="submit"
@@ -137,7 +154,10 @@ export function GroupPeopleButton({ channelId }: { channelId: string }) {
             </form>
             {add.error || remove.error ? (
               <p className="text-destructive text-sm" role="alert">
-                {(add.error ?? remove.error)?.message}
+                {safeErrorMessage(
+                  add.error ?? remove.error,
+                  "That didn't work. Try again.",
+                )}
               </p>
             ) : null}
           </DialogBody>

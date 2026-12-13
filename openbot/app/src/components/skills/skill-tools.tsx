@@ -1,8 +1,9 @@
+import { RESEARCH_ROLES } from "@openbot/shared/research";
 import { useQuery } from "@tanstack/react-query";
+import { LoadingState } from "@/components/shell/route-states";
 import { Button } from "@/components/ui/button";
 import { Field, FieldLabel } from "@/components/ui/field";
 import { pluginsPageQueryOptions } from "@/lib/plugins/queries";
-import { RESEARCH_ROLES } from "@openbot/shared/research";
 import { undeclaredElsewhere } from "@/lib/skills/form";
 
 /**
@@ -80,7 +81,9 @@ export function SkillTools({
     <Field>
       <FieldLabel>Tools it needs</FieldLabel>
 
-      {plugins.isPending ? null : plugins.error ? (
+      {plugins.isPending ? (
+        <LoadingState label="Loading" rows={2} />
+      ) : plugins.error ? (
         <p className="text-destructive text-xs" role="alert">
           Couldn't load the tools. Reload the page.
         </p>

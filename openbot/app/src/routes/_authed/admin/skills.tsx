@@ -9,6 +9,7 @@ import {
   PageSection,
   PageShell,
 } from "@/components/layout/page-shell";
+import { LoadingState } from "@/components/shell/route-states";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -108,7 +109,9 @@ function RouteComponent() {
         title="Installed"
       >
         {/* A read that failed says so; `isPending` goes false on it too, and it is not "none". */}
-        {plugins.isPending ? null : !plugins.data ? (
+        {plugins.isPending ? (
+          <LoadingState label="Loading" rows={2} />
+        ) : !plugins.data ? (
           <p className="mt-4 text-destructive text-sm" role="alert">
             Couldn't load skills. Reload the page.
           </p>

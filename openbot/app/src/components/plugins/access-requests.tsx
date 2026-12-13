@@ -3,6 +3,7 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { Fragment } from "react";
 import { PageRows, PageSection } from "@/components/layout/page-shell";
+import { LoadingState } from "@/components/shell/route-states";
 import { Button } from "@/components/ui/button";
 import {
   Item,
@@ -53,7 +54,7 @@ import { queryClient } from "@/query-client";
  */
 export function AccessRequestsSection({ app }: { app?: string }) {
   const inbox = useQuery(appAccessInboxQueryOptions(true, app));
-  if (inbox.isPending) return null;
+  if (inbox.isPending) return <LoadingState label="Loading" rows={2} />;
   if (inbox.error)
     return (
       <PageSection title="Requests">

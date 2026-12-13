@@ -6,6 +6,7 @@ import {
   PageRows,
   PageSection,
 } from "@/components/layout/page-shell";
+import { LoadingState } from "@/components/shell/route-states";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -62,8 +63,9 @@ export function GithubSources() {
           {error.message}
         </p>
       ) : null}
-      {bindings.isPending || !bindings.data ? null : bindings.data.length ===
-        0 ? (
+      {bindings.isPending || !bindings.data ? (
+        <LoadingState label="Loading" rows={2} />
+      ) : bindings.data.length === 0 ? (
         <PageEmpty>
           No repositories yet. Add one with Add a repository.
         </PageEmpty>

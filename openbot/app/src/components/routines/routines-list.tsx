@@ -13,6 +13,7 @@ import {
   PageRows,
   PageSection,
 } from "@/components/layout/page-shell";
+import { LoadingState } from "@/components/shell/route-states";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -161,7 +162,7 @@ const RUN_STATUS: Record<
 function RoutineRuns({ routine }: { routine: RoutineRecord }) {
   const runs = useQuery(routineRunsQueryOptions(routine.id));
   // Pending renders nothing: "No runs yet." would otherwise flash for the fetch.
-  if (runs.isPending) return null;
+  if (runs.isPending) return <LoadingState label="Loading" rows={2} />;
   if (runs.error)
     return (
       <p className="text-destructive text-xs" role="alert">
@@ -269,7 +270,9 @@ export function RoutinesList({
       ) : null}
 
       {/* Pending renders nothing: the empty-state sentence would otherwise flash for the fetch. */}
-      {routines.isPending ? null : routines.error ? (
+      {routines.isPending ? (
+        <LoadingState label="Loading" rows={2} />
+      ) : routines.error ? (
         <p className="mt-4 text-destructive text-sm" role="alert">
           Couldn't load your routines. Reload the page.
         </p>

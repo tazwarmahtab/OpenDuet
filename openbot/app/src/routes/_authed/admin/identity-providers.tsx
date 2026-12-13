@@ -9,6 +9,7 @@ import {
   PageShell,
 } from "@/components/layout/page-shell";
 import { StaggerItem } from "@/components/layout/stagger";
+import { LoadingState } from "@/components/shell/route-states";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -117,7 +118,9 @@ function IdentityProvidersPage() {
             {failure.message}
           </p>
         ) : null}
-        {providers.isPending ? null : providers.error ? (
+        {providers.isPending ? (
+          <LoadingState label="Loading" rows={2} />
+        ) : providers.error ? (
           <p className="mt-4 text-destructive text-sm" role="alert">
             Couldn't load identity providers. Reload the page.
           </p>

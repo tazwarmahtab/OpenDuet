@@ -5,17 +5,22 @@ import {
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { ChannelChat } from "@/components/channels/channel-chat";
 import { ConversationView } from "@/components/channels/conversation-view";
-import { useCheckInNotifications } from "@/components/shell/check-in-notifier";
-import { ChatSuggestionProvider } from "@/components/shell/chat-suggestion";
-import { DraftWatch, useFirstDayGreeting } from "@/components/shell/first-day";
-import { PersonWatch, useMorningBrief } from "@/components/shell/morning-brief";
 import {
   seedMessage,
   stashFirstMessage,
 } from "@/components/channels/transcript-messages";
+import { ChatSuggestionProvider } from "@/components/shell/chat-suggestion";
+import { useCheckInNotifications } from "@/components/shell/check-in-notifier";
+import { DraftWatch, useFirstDayGreeting } from "@/components/shell/first-day";
+import { PersonWatch, useMorningBrief } from "@/components/shell/morning-brief";
+import {
+  LoadingState,
+  safeErrorMessage,
+} from "@/components/shell/route-states";
 import { primaryBot } from "@/lib/agents/primary-bot";
 import { type AgentProfile, agentListQueryOptions } from "@/lib/agents/queries";
 import { botAppQueryOptions } from "@/lib/app-access/queries";
@@ -28,7 +33,6 @@ import {
 } from "@/lib/channels/first-day";
 import { useMarkOpenChannelRead } from "@/lib/channels/mark-read";
 import { localDateOf } from "@/lib/channels/morning-brief";
-import { client } from "@/lib/client";
 import { ONGOING_SEARCH_LIMIT, ongoingChannel } from "@/lib/channels/ongoing";
 import {
   type AgentChannel,
@@ -37,6 +41,7 @@ import {
 } from "@/lib/channels/queries";
 import { routeMessage } from "@/lib/channels/route";
 import { startWithChosen } from "@/lib/channels/start";
+import { client } from "@/lib/client";
 import { newId } from "@/lib/new-id";
 
 /**
@@ -67,15 +72,27 @@ export function ChatScreen() {
       void fetchNextPage({ cancelRefetch: false });
   }, [bot, searching, isFetching, fetchNextPage]);
 
-  // Nothing while the first answers load: a placeholder inside a local round trip is a flicker.
-  if (agents.isPending || channels.isPending) return null;
+  if (agents.isPending || channels.isPending)
+    return <LoadingState label="Loading your conversation" rows={3} />;
   if (!agents.data)
     return (
       <ScreenNotice alert>
         Couldn't load your Bots. Reload the page.
       </ScreenNotice>
     );
-  if (!bot) return <ScreenNotice>There are no Bots yet.</ScreenNotice>;
+  if (!bot)
+    return (
+      <ScreenNotice>
+        There are no Bots yet.{" "}
+        <Link
+          className="inline-flex min-h-11 items-center font-semibold text-duet-accent underline"
+          search={{ new: true }}
+          to="/bots"
+        >
+          Create your first Bot
+        </Link>
+      </ScreenNotice>
+    );
   if (!channels.data)
     return (
       <ScreenNotice alert>
@@ -88,18 +105,32 @@ export function ChatScreen() {
    * conversation.
    */
   if (channel && !started && channel.lastMessageAt === null)
-    return <FirstMessage bot={bot} onStarted={setStarted} />;
+    return (
+      <>
+        <h1 className="sr-only">Chat with {bot.name}</h1>
+        <FirstMessage bot={bot} onStarted={setStarted} />
+      </>
+    );
   if (channel)
     return (
-      <OngoingChat
-        channel={channel}
-        bot={bot}
-        key={channel.id}
-        topic={channels.data.find((row) => row.id === channel.id)?.summary}
-      />
+      <>
+        <h1 className="sr-only">Chat with {bot.name}</h1>
+        <OngoingChat
+          channel={channel}
+          bot={bot}
+          key={channel.id}
+          topic={channels.data.find((row) => row.id === channel.id)?.summary}
+        />
+      </>
     );
-  if (searching) return null;
-  return <FirstMessage bot={bot} onStarted={setStarted} />;
+  if (searching)
+    return <LoadingState label="Finding your conversation" rows={3} />;
+  return (
+    <>
+      <h1 className="sr-only">Chat with {bot.name}</h1>
+      <FirstMessage bot={bot} onStarted={setStarted} />
+    </>
+  );
 }
 
 function OngoingChat({
@@ -254,7 +285,9 @@ function FirstMessage({
             // greeting when Chat is opened again later today (`morningBrief` on the server).
             date: localDateOf(new Date()),
           });
-          const channel = result.channel;
+          const channel = result?.channel;
+          if (!channel?.id)
+            throw new Error("Couldn't start the conversation. Try again.");
           if (greeting) {
             setSent(null);
             queryClient.setQueryData(channelKeys.detail(channel.id), channel);
@@ -271,9 +304,7 @@ function FirstMessage({
       setStarting(false);
       setSent(null);
       setError(
-        caught instanceof Error
-          ? caught.message
-          : "Couldn't start the conversation. Try again.",
+        safeErrorMessage(caught, "Couldn't start the conversation. Try again."),
       );
       throw caught;
     }
@@ -330,7 +361,7 @@ export function ScreenNotice({
   alert?: boolean;
 }) {
   return (
-    <div className="flex flex-1 items-center justify-center px-6 pt-[100px] text-center">
+    <div className="flex flex-1 items-center justify-center px-6 pt-6 text-center">
       <p
         className={
           alert ? "type-sub text-duet-red" : "type-sub text-duet-ink-2"

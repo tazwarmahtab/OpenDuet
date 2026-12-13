@@ -9,6 +9,7 @@ import {
   PageShell,
 } from "@/components/layout/page-shell";
 import { StaggerItem } from "@/components/layout/stagger";
+import { LoadingState } from "@/components/shell/route-states";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -123,7 +124,9 @@ function PeoplePage() {
           value={search}
         />
 
-        {people.isPending ? null : people.error ? (
+        {people.isPending ? (
+          <LoadingState label="Loading" rows={2} />
+        ) : people.error ? (
           <p className="mt-4 text-destructive text-sm" role="alert">
             Couldn't load people. Reload the page.
           </p>

@@ -4,16 +4,17 @@ import { Link } from "@tanstack/react-router";
 import { Fragment } from "react";
 import { HandoffPanel } from "@/components/agents/handoff-panel";
 import {
-  AppAccessAction,
-  appAccessSentence,
-} from "@/components/plugins/app-access-action";
-import { PluginLogo } from "@/components/plugins/plugin-logo";
-import { Button } from "@/components/ui/button";
-import {
   PageEmpty,
   PageRows,
   PageSection,
 } from "@/components/layout/page-shell";
+import {
+  AppAccessAction,
+  appAccessSentence,
+} from "@/components/plugins/app-access-action";
+import { PluginLogo } from "@/components/plugins/plugin-logo";
+import { LoadingState } from "@/components/shell/route-states";
+import { Button } from "@/components/ui/button";
 import {
   Item,
   ItemActions,
@@ -109,7 +110,9 @@ function YourSkills({ agentId }: { agentId: string }) {
           {grant.error.message}
         </p>
       ) : null}
-      {page.isPending ? null : page.error ? (
+      {page.isPending ? (
+        <LoadingState label="Loading" rows={2} />
+      ) : page.error ? (
         <p className="mt-4 text-destructive text-sm" role="alert">
           Couldn't load your skills. Reload the page.
         </p>
@@ -181,7 +184,8 @@ function Granted({ agentId }: { agentId: string }) {
   const plugins = useQuery(agentPluginsQueryOptions(agentId));
   const apps = useQuery(botAppsQueryOptions(agentId));
   // Both, so no row is drawn without its state and then redrawn with one a moment later.
-  if (plugins.isPending || apps.isPending) return null;
+  if (plugins.isPending || apps.isPending)
+    return <LoadingState label="Loading" rows={2} />;
   if (!plugins.data) {
     return (
       <p className="mt-6 text-destructive text-sm" role="alert">

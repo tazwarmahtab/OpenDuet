@@ -199,35 +199,28 @@ test("the local install's step says where its data really lives", async () => {
   // Conversations live in Intelligence, which is CopilotKit's cloud unless self-hosted, and every
   // message reaches the model: neither is "on this computer".
   expect(page).toContain(
-    "Conversations and memory are kept in CopilotKit Intelligence",
+    "Conversations and memory are kept by the intelligence service",
   );
   expect(page).toContain("What you ask goes to your AI model.");
-  expect(page).toContain("Set DO_NOT_TRACK=1 to turn them off.");
+  expect(page).toContain(
+    "Usage events may be sent unless DO_NOT_TRACK=1 is set.",
+  );
   expect(page).not.toContain("stored on this computer");
   expect(page).not.toContain("Only what you send to your model leaves it");
 });
 
-test("the organization step offers enterprise early access and CopilotKit's other products", async () => {
+test("the organization step is Loy-facing with no CopilotKit/OpenBot links", async () => {
   localEvaluation = true;
   const view = open("/onboarding?step=organization");
 
-  await heading(view, "Deploy it for your organization");
+  await heading(view, "Deploy Loy for your organization");
   expect(document.body.textContent).toContain(
     "Enterprise deployments are available now in early access.",
   );
-  const early = view.getByRole("link", { name: "Get early access" });
-  expect(early.getAttribute("href")).toBe(
-    "https://www.copilotkit.ai/talk-to-an-engineer?ref=openduet_app",
-  );
-  expect(early.getAttribute("target")).toBe("_blank");
-  for (const product of ["openbot", "openfuse", "opendots"]) {
-    const link = view
-      .getAllByRole("link")
-      .find((a) => a.getAttribute("href")?.includes(`/${product}?`));
-    expect(link?.getAttribute("href")).toBe(
-      `https://www.copilotkit.ai/${product}?ref=openduet_onboarding`,
-    );
-    expect(link?.getAttribute("target")).toBe("_blank");
+  expect(document.body.textContent).not.toContain("OpenBot");
+  expect(document.body.textContent).not.toContain("CopilotKit");
+  for (const link of view.queryAllByRole("link")) {
+    expect(link.getAttribute("href") ?? "").not.toContain("copilotkit.ai");
   }
 });
 

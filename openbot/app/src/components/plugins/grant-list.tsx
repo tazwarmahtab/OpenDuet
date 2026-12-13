@@ -1,6 +1,7 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { PageRows, PageSection } from "@/components/layout/page-shell";
+import { LoadingState } from "@/components/shell/route-states";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -75,7 +76,7 @@ export function GrantList({
     },
   });
 
-  if (grants.isPending) return null;
+  if (grants.isPending) return <LoadingState label="Loading" rows={2} />;
   if (grants.error) {
     return (
       <PageSection title="Actions">

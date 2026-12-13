@@ -9,6 +9,7 @@ import {
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useState } from "react";
 import { PageRows, PageSection } from "@/components/layout/page-shell";
+import { LoadingState } from "@/components/shell/route-states";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -87,7 +88,9 @@ function ResetDialog({
           </DialogDescription>
         </DialogHeader>
         <DialogBody className="mt-4 overflow-y-auto">
-          {plan.isPending ? null : plan.error ? (
+          {plan.isPending ? (
+            <LoadingState label="Loading" rows={2} />
+          ) : plan.error ? (
             <p className="text-destructive text-sm" role="alert">
               Couldn't check what a reset would delete. Try again.
             </p>

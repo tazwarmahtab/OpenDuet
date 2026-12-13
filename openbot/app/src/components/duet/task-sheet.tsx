@@ -2,6 +2,7 @@ import { Dialog as DialogPrimitive } from "@base-ui/react/dialog";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { ChannelChat } from "@/components/channels/channel-chat";
+import { LoadingState } from "@/components/shell/route-states";
 import { useSheetPresence } from "@/hooks/use-sheet-presence";
 import { agentListQueryOptions } from "@/lib/agents/queries";
 import { clockTime } from "@/lib/approval-view";
@@ -92,7 +93,9 @@ export function TaskSheet({
                 </DialogPrimitive.Title>
                 <span aria-hidden />
               </header>
-              {task.isPending ? null : task.error ? (
+              {task.isPending ? (
+                <LoadingState label="Loading" rows={2} />
+              ) : task.error ? (
                 <p className="type-sub px-5 text-duet-red" role="alert">
                   Couldn't open this task. Close it and try again.
                 </p>
@@ -228,8 +231,9 @@ function TaskBody({ task }: { task: TaskRecord }) {
             "[&_button[aria-label='More_message_options_unavailable']]:hidden",
         )}
       >
-        {conversation.isPending ? null : conversation.error ||
-          !conversation.data ? (
+        {conversation.isPending ? (
+          <LoadingState label="Loading" rows={2} />
+        ) : conversation.error || !conversation.data ? (
           <p className="type-sub px-2 pt-4 text-duet-red" role="alert">
             Couldn't load this task's conversation. Close it and try again.
           </p>

@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { type ReactNode, useRef, useState } from "react";
 import { DuetIcon, type DuetIconName } from "@/components/duet/icons";
+import { LoadingState } from "@/components/shell/route-states";
 import { primaryBot } from "@/lib/agents/primary-bot";
 import { agentListQueryOptions } from "@/lib/agents/queries";
 import type { SortOrder } from "@/lib/tasks/groups";
@@ -54,7 +55,7 @@ export function TasksScreen() {
     rememberView(next);
   };
   // Nothing while the Bots load: both lists name one, and a placeholder here is a flicker.
-  if (agents.isPending) return null;
+  if (agents.isPending) return <LoadingState label="Loading" rows={2} />;
   return (
     <ScreenScroll
       overlay={
@@ -139,9 +140,8 @@ export function TasksScreen() {
 
 /**
  * Active and Up next as two large words, the one showing in ink and the other grey, with sort and
- * search on the right. It sticks under the header while the list scrolls: 80px from the top of the
- * screen, just under the discs, which is -20px here, since a sticky box is held inside the list's
- * 100px top padding.
+ * search on the right. It sticks at the top of the screen while the list scrolls (navigation is
+ * the Loy dock at the foot now, unit J, so nothing floats over it).
  * Search opens a field under it that narrows both lists by title.
  *
  * IT WRAPS RATHER THAN RUNS OFF THE SCREEN. The two words are display size and follow the person's
@@ -176,7 +176,7 @@ function TasksSwitch({
   return (
     <div
       className={cn(
-        "sticky top-[-20px] z-30 -mx-4 mb-3 bg-duet-surface px-5 pt-1 pb-2",
+        "sticky top-0 z-30 -mx-4 mb-3 bg-duet-surface px-5 pt-1 pb-2",
         // Solid up to the header's discs, and a short fade under it, so rows don't show through.
         "before:pointer-events-none before:absolute before:inset-x-0 before:bottom-full before:h-[14px] before:bg-duet-surface before:content-['']",
         "after:pointer-events-none after:absolute after:inset-x-0 after:top-full after:h-4 after:bg-[linear-gradient(var(--duet-surface),transparent)] after:content-['']",
@@ -231,7 +231,7 @@ function TasksSwitch({
           />
           <button
             aria-label="Close search"
-            className="grid size-9 shrink-0 place-items-center rounded-full text-duet-ink-2 transition-colors hover:bg-duet-tile focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-duet-violet/40"
+            className="grid size-11 shrink-0 place-items-center rounded-full text-duet-ink-2 transition-colors hover:bg-duet-tile focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-duet-violet/40"
             onClick={onClose}
             type="button"
           >

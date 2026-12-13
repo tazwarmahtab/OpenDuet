@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import type * as React from "react";
 import { PageShell } from "@/components/layout/page-shell";
+import { LoadingState } from "@/components/shell/route-states";
 import { type AgentProfile, agentQueryOptions } from "@/lib/agents/queries";
 
 /**
@@ -30,7 +31,9 @@ export function BotSubpage({
       description={description}
       title={title}
     >
-      {agent.isPending ? null : agent.error ? (
+      {agent.isPending ? (
+        <LoadingState label="Loading" rows={2} />
+      ) : agent.error ? (
         <p className="mt-6 text-destructive text-sm" role="alert">
           Couldn't open this Bot. It may not be shared with you.
         </p>

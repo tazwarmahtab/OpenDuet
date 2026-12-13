@@ -7,6 +7,7 @@ import { DuetIcon } from "@/components/duet/icons";
 import type { TileTone } from "@/components/duet/kit";
 import { SafeSvg } from "@/components/duet/page-rich-block";
 import { TryTaskAgain } from "@/components/duet/task-card";
+import { LoadingState } from "@/components/shell/route-states";
 import type { AgentProfile } from "@/lib/agents/queries";
 import { clockTime } from "@/lib/approval-view";
 import {
@@ -113,7 +114,8 @@ export function ActiveView({
   const [resolvedOpen, setResolvedOpen] = useState(false);
 
   // Nothing until both lists are read: every group draws from them, and a half list is a flicker.
-  if (tasks.isPending || inbox.isPending) return null;
+  if (tasks.isPending || inbox.isPending)
+    return <LoadingState label="Loading" rows={2} />;
 
   const botName = (id: string) =>
     agents?.find((agent) => agent.id === id)?.name ?? id;
@@ -169,19 +171,40 @@ export function ActiveView({
 
   const drawItem = (item: ActiveItem<ActivityRow>): ReactNode => {
     switch (item.kind) {
-      case "task":
+      case "task": {
+        const attached = item.request;
         return (
-          <TaskLine
-            busy={resolve.isPending && resolve.variables?.id === item.task.id}
-            item={item}
-            onCheck={(done, failed) =>
-              resolve.mutate(
-                { id: item.task.id, done },
-                { onError: () => failed() },
-              )
-            }
-          />
+          <div className="flex flex-col gap-2">
+            <TaskLine
+              busy={resolve.isPending && resolve.variables?.id === item.task.id}
+              item={item}
+              onCheck={(done, failed) =>
+                resolve.mutate(
+                  { id: item.task.id, done },
+                  { onError: () => failed() },
+                )
+              }
+            />
+            {attached ? (
+              <ApprovalCard
+                botName={botName(attached.action.botId)}
+                busy={
+                  decision.isPending && decision.variables?.id === attached.id
+                }
+                error={
+                  decision.variables?.id === attached.id
+                    ? (decision.error?.message ?? null)
+                    : null
+                }
+                onDecide={(choice) =>
+                  decision.mutate({ id: attached.id, choice })
+                }
+                request={attached}
+              />
+            ) : null}
+          </div>
         );
+      }
       case "request":
         return (
           <ApprovalCard

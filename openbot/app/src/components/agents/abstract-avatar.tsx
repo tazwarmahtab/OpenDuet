@@ -1,3 +1,4 @@
+import { useState } from "react";
 import tazAvatar from "@/assets/taz-avatar.webp";
 import { MicOrb } from "@/components/duet/mic-orb";
 import type { OrbColour } from "@/components/duet/mic-orb-draw";
@@ -10,11 +11,15 @@ import { isTenantBot } from "@/lib/agents/primary-bot";
  * again in `AbstractAvatar` and `ChannelAvatar`'s `Face`.
  */
 export function PhotorealAvatar({ size }: { size: number }) {
+  const [failed, setFailed] = useState(false);
+  // A failed asset falls back to the orb, never a broken-image disc (C-D8).
+  if (failed) return <MicOrb size={size} still />;
   return (
     <img
       alt=""
       className="shrink-0 rounded-full object-cover"
       height={size}
+      onError={() => setFailed(true)}
       src={tazAvatar}
       width={size}
     />

@@ -12,6 +12,7 @@ import {
   PageRows,
   PageSection,
 } from "@/components/layout/page-shell";
+import { LoadingState } from "@/components/shell/route-states";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -189,7 +190,9 @@ export function ReachingYou({ agentId: fixedBot }: { agentId?: string }) {
             {listError.message}
           </p>
         ) : null}
-        {reach.isPending || !destinations ? null : destinations.length === 0 ? (
+        {reach.isPending || !destinations ? (
+          <LoadingState label="Loading" rows={2} />
+        ) : destinations.length === 0 ? (
           <PageEmpty>No destinations connected.</PageEmpty>
         ) : (
           <PageRows>

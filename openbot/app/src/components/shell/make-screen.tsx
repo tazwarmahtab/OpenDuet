@@ -7,14 +7,15 @@ import { DuetIcon, type DuetIconName } from "@/components/duet/icons";
 import { DuetCard } from "@/components/duet/kit";
 import { PageCard, previewKind } from "@/components/duet/page-card";
 import { TaskStatusPill } from "@/components/duet/task-card";
+import { LoadingState } from "@/components/shell/route-states";
 import { primaryBot } from "@/lib/agents/primary-bot";
 import { agentListQueryOptions } from "@/lib/agents/queries";
+import { DURATION, EASE_OUT } from "@/lib/motion";
 import {
   type PageSummary,
   pageKeys,
   pageListQueryOptions,
 } from "@/lib/pages/queries";
-import { DURATION, EASE_OUT } from "@/lib/motion";
 import { useReducedMotionPreference } from "@/lib/reduced-motion";
 import { type TaskRecord, taskListQueryOptions } from "@/lib/tasks/queries";
 import { cn } from "@/lib/utils";
@@ -291,7 +292,7 @@ export function MakeScreen() {
   ]);
 
   // Nothing while the Bots load: the title and the + both name one, and a placeholder is a flicker.
-  if (agents.isPending) return null;
+  if (agents.isPending) return <LoadingState label="Loading" rows={2} />;
   const shown = pages.data ? filterPages(pages.data, filter) : [];
   return (
     <ScreenScroll
@@ -317,7 +318,9 @@ export function MakeScreen() {
           Saved for Up next on Tasks.
         </p>
       ) : null}
-      {pages.isPending ? null : pages.error ? (
+      {pages.isPending ? (
+        <LoadingState label="Loading" rows={2} />
+      ) : pages.error ? (
         <p className="type-sub px-1 text-duet-red" role="alert">
           Couldn't load what was made. Reload the page.
         </p>

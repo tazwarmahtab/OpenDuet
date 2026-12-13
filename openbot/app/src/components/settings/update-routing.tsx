@@ -1,8 +1,8 @@
 import { IconRoute } from "@tabler/icons-react";
-import { appConfig } from "@/lib/generated/application-config";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Fragment } from "react";
 import { PageRows, PageSection } from "@/components/layout/page-shell";
+import { LoadingState } from "@/components/shell/route-states";
 import {
   Item,
   ItemContent,
@@ -14,12 +14,13 @@ import {
 import { Separator } from "@/components/ui/separator";
 import { Switch } from "@/components/ui/switch";
 import { setUpdateRoutingMutationOptions } from "@/lib/bot-lifecycle/mutations";
-import { deliveryQueryOptions } from "@/lib/delivery";
 import {
   type UpdateKind,
   type UpdateTransport,
   updateRoutingQueryOptions,
 } from "@/lib/bot-lifecycle/queries";
+import { deliveryQueryOptions } from "@/lib/delivery";
+import { appConfig } from "@/lib/generated/application-config";
 import { queryClient } from "@/query-client";
 
 const KIND_LABEL: Record<UpdateKind, { title: string; description: string }> = {
@@ -66,7 +67,9 @@ export function UpdateRoutingSection() {
       description={`Where each kind of update goes when you're away. ${appConfig.brand.productName} on the web always shows everything.`}
       title="Where updates go"
     >
-      {routing.isPending || reach.isPending ? null : routing.error ? (
+      {routing.isPending || reach.isPending ? (
+        <LoadingState label="Loading" rows={2} />
+      ) : routing.error ? (
         <p className="mt-4 text-destructive text-sm" role="alert">
           Couldn't load where your updates go. Reload the page.
         </p>

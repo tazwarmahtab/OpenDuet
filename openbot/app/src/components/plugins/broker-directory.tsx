@@ -7,6 +7,7 @@ import {
   PageSection,
   PageShell,
 } from "@/components/layout/page-shell";
+import { LoadingState } from "@/components/shell/route-states";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -147,7 +148,9 @@ export function BrokerDirectory({ provider }: { provider: PluginsProvider }) {
         />
 
         {/* Pending, error, empty, rows — pending first, so no sentence asserts anything mid-fetch. */}
-        {apps.isPending ? null : apps.error ? (
+        {apps.isPending ? (
+          <LoadingState label="Loading" rows={2} />
+        ) : apps.error ? (
           <p className="mt-4 text-destructive text-sm" role="alert">
             {/*
              * The server's own sentence, as the enable failure above already does. A keyless

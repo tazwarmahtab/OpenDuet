@@ -15,6 +15,7 @@ import {
   PageRows,
   PageSection,
 } from "@/components/layout/page-shell";
+import { LoadingState } from "@/components/shell/route-states";
 import { Button } from "@/components/ui/button";
 import {
   Item,
@@ -179,7 +180,7 @@ function ActivitySection({
 /** In progress, Scheduled and Completed, read from the ledgers the work already lives in. */
 export function BotActivitySections({ agentId }: { agentId: string }) {
   const activity = useQuery(botActivityQueryOptions(agentId));
-  if (activity.isPending) return null;
+  if (activity.isPending) return <LoadingState label="Loading" rows={2} />;
   if (activity.error)
     return (
       <PageSection title="Activity">

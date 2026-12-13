@@ -1,6 +1,7 @@
 import { OpenGenerativeUIActivityRenderer } from "@copilotkit/react-core/v2";
 import { useQuery } from "@tanstack/react-query";
 import { type ReactNode, useEffect, useRef, useState } from "react";
+import { LoadingState } from "@/components/shell/route-states";
 import { galleryComponent } from "@/lib/copilot/gallery-registry";
 import {
   type SandboxedRecord,
@@ -19,7 +20,8 @@ export function AdminComponentPreview({
     ...sandboxedListQueryOptions(),
     enabled: kind === "sandboxed",
   });
-  if (kind === "sandboxed" && sandboxed.isPending) return null;
+  if (kind === "sandboxed" && sandboxed.isPending)
+    return <LoadingState label="Loading" rows={2} />;
   if (kind === "sandboxed" && sandboxed.error) {
     return <PreviewNotice>Preview could not be loaded.</PreviewNotice>;
   }

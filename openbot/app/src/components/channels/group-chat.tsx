@@ -2,6 +2,10 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { useEffect, useRef } from "react";
 import { Streamdown } from "streamdown";
+import {
+  LoadingState,
+  safeErrorMessage,
+} from "@/components/shell/route-states";
 import { Bubble, BubbleContent } from "@/components/ui/bubble";
 import {
   MessageContent,
@@ -49,11 +53,12 @@ export function GroupChat({ channelId }: { channelId: string }) {
     if (lastKey) endRef.current?.scrollIntoView({ block: "end" });
   }, [lastKey]);
 
-  if (group.isPending) return null;
+  if (group.isPending)
+    return <LoadingState label="Loading group conversation" rows={3} />;
   if (group.isError)
     return (
       <p className="p-8 text-sm text-destructive" role="alert">
-        {group.error.message}
+        {safeErrorMessage(group.error, "Couldn't load this group. Try again.")}
       </p>
     );
 
@@ -93,7 +98,7 @@ export function GroupChat({ channelId }: { channelId: string }) {
       <div className="mx-auto w-full max-w-2xl shrink-0 pb-4">
         {send.error ? (
           <p className="pb-2 text-sm text-destructive" role="alert">
-            {send.error.message}
+            {safeErrorMessage(send.error, "Couldn't send that. Try again.")}
           </p>
         ) : null}
         <Composer
@@ -169,7 +174,7 @@ function GroupLine({
           <p className="text-sm text-muted-foreground">
             {message.reason ?? "Waiting for your response."}{" "}
             <Link
-              className="underline"
+              className="inline-flex min-h-11 items-center px-2 underline"
               params={{ agentId: message.agentId }}
               to="/bots/$agentId"
             >

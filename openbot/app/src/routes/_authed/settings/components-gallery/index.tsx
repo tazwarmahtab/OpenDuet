@@ -3,6 +3,7 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 import { ComponentPreview } from "@/components/component-preview";
 import { PageShell } from "@/components/layout/page-shell";
 import { SettingsItemBackground } from "@/components/settings/background";
+import { LoadingState } from "@/components/shell/route-states";
 import {
   Empty,
   EmptyDescription,
@@ -32,7 +33,9 @@ function RouteComponent() {
       description="What a Bot can draw in a conversation. An admin chooses which ones each Bot can use."
       title="Components gallery"
     >
-      {components.isPending ? null : components.error ? (
+      {components.isPending ? (
+        <LoadingState label="Loading" rows={2} />
+      ) : components.error ? (
         <p className="mt-12 text-destructive text-sm" role="alert">
           Couldn't load components. Reload the page.
         </p>

@@ -548,10 +548,11 @@ test("an approval in a task's own conversation belongs to that task: listed once
   expect(row.querySelector("[data-status]")?.textContent).toBe(
     "Needs input · Allow it to send email, or refuse",
   );
-  // Only the loose one is drawn as a card to answer here.
+  // Both are decidable here: the task-attached card sits under its task
+  // (unit K, audit D-D2), and the loose one keeps its own card.
   expect(
     within(needs).getAllByRole("region", { name: "Waiting for your approval" }),
-  ).toHaveLength(1);
+  ).toHaveLength(2);
   expect(within(needs).getByRole("heading").textContent).toContain(
     "Needs input 2",
   );

@@ -14,6 +14,7 @@ import { useMutation, useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { Fragment, useId, useState } from "react";
 import { Streamdown } from "streamdown";
+import { LoadingState } from "@/components/shell/route-states";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -432,7 +433,9 @@ function Runs({
           {shown ? "Hide runs" : "View runs"}
         </Button>
       </div>
-      {!shown ? null : runs.isPending ? null : runs.error ? (
+      {!shown ? null : runs.isPending ? (
+        <LoadingState label="Loading" rows={2} />
+      ) : runs.error ? (
         <p role="alert" className="text-destructive text-sm">
           {runs.error.message}
         </p>

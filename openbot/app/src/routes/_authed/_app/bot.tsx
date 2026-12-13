@@ -6,6 +6,7 @@ import { ComputerChatControls } from "@/components/computer/computer-controls";
 import { ComputerViewPanel } from "@/components/computer/computer-panel";
 import { DetailPanel } from "@/components/layout/detail-panel";
 import { SidebarToggleBar } from "@/components/layout/sidebar-toggle";
+import { LoadingState } from "@/components/shell/route-states";
 import { Button } from "@/components/ui/button";
 import { defaultAgentId } from "@/lib/agents/default-agent";
 import {
@@ -101,7 +102,8 @@ function RouteComponent() {
     listedBot ?? (detail?.status === "found" ? detail.bot : undefined);
   const known = bot !== undefined;
 
-  if (isPending || (shouldLoadExplicitBot && isDetailPending)) return null;
+  if (isPending || (shouldLoadExplicitBot && isDetailPending))
+    return <LoadingState label="Loading computer" rows={3} />;
   if (isError && agents === undefined) {
     return (
       <div className="flex h-screen items-center justify-center p-6">

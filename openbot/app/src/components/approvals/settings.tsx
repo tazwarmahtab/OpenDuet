@@ -1,5 +1,4 @@
 import { IconEyeCheck, IconHandStop, IconTerminal2 } from "@tabler/icons-react";
-import { appConfig } from "@/lib/generated/application-config";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { Fragment } from "react";
@@ -8,6 +7,7 @@ import {
   PageRows,
   PageSection,
 } from "@/components/layout/page-shell";
+import { LoadingState } from "@/components/shell/route-states";
 import {
   Item,
   ItemActions,
@@ -18,6 +18,7 @@ import {
 } from "@/components/ui/item";
 import { Separator } from "@/components/ui/separator";
 import { Switch } from "@/components/ui/switch";
+import { agentListQueryOptions } from "@/lib/agents/queries";
 import {
   approvalInboxOptions,
   approvalPreferencesMutationOptions,
@@ -26,8 +27,8 @@ import {
   ruleCoversBot,
   updateApprovalRuleMutationOptions,
 } from "@/lib/approvals";
-import { agentListQueryOptions } from "@/lib/agents/queries";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
+import { appConfig } from "@/lib/generated/application-config";
 import { queryClient } from "@/query-client";
 import { HOST_LABELS, LabelSelect, RuleForm, RuleRow } from "./rules";
 
@@ -51,7 +52,8 @@ export function ApprovalSettings() {
   const revoke = useMutation(revokeApprovalRuleMutationOptions(queryClient));
   const error =
     inbox.error ?? preferences.error ?? changeRule.error ?? revoke.error;
-  if (inbox.isPending && !error) return null;
+  if (inbox.isPending && !error)
+    return <LoadingState label="Loading" rows={2} />;
   const enforced = inbox.data?.team?.enforceAutoReview ?? false;
   const rulesOff = inbox.data?.team?.customRulesEnabled === false;
   const everyBot = (inbox.data?.rules ?? []).filter(

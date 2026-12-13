@@ -9,11 +9,13 @@ import {
 } from "@tanstack/react-router";
 import { motion, useReducedMotion } from "motion/react";
 import * as React from "react";
-import { AbstractAvatar } from "@/components/agents/abstract-avatar";
+import {
+  AbstractAvatar,
+  PhotorealAvatar,
+} from "@/components/agents/abstract-avatar";
 import { HarnessMark } from "@/components/agents/harness-mark";
 import { Composer } from "@/components/channels/composer";
-import { FINISH_MS, MicOrb } from "@/components/duet/mic-orb";
-import { SELF_HOST_URL } from "@/components/layout/self-host-banner";
+import { FINISH_MS } from "@/components/duet/mic-orb";
 import { CapabilityDemo } from "@/components/onboarding/capability-demo";
 import { ConnectAppsStep } from "@/components/onboarding/connect-apps-step";
 import { IllustrationFrame } from "@/components/onboarding/illustration-frame";
@@ -23,7 +25,10 @@ import {
   OnboardingWizard,
 } from "@/components/onboarding/onboarding-wizard";
 import { SetupChecklist } from "@/components/onboarding/setup-checklist";
-import { buttonVariants } from "@/components/ui/button";
+import {
+  LoadingState,
+  safeErrorMessage,
+} from "@/components/shell/route-states";
 import { primaryBot } from "@/lib/agents/primary-bot";
 import { type AgentProfile, agentListQueryOptions } from "@/lib/agents/queries";
 import { currentUserQueryOptions, needsOnboarding } from "@/lib/auth/queries";
@@ -33,7 +38,6 @@ import {
   advanceOnboardingMutationOptions,
   completeOnboardingMutationOptions,
 } from "@/lib/onboarding/mutations";
-import { cn } from "@/lib/utils";
 import { queryClient } from "@/query-client";
 
 /**
@@ -162,7 +166,7 @@ function WelcomeStep() {
         className="flex min-w-0 flex-col items-center px-4 pt-12 pb-8"
         label="A message box where you hand off tasks to your Bots"
       >
-        <MicOrb size={72} />
+        <PhotorealAvatar size={72} />
         {/*
          * A POSTER OF A COMPOSER, AND THE FRAME AROUND IT IS WHAT MAKES IT ONE: `IllustrationFrame` is
          * `pointer-events-none` and `inert`. Nothing here is
@@ -231,12 +235,16 @@ function RosterStep() {
     agents?.filter((a) => !a.mine && a.visibility === "public") ?? [];
   // Always three cards: real public agents first, placeholders topping up a sparse deployment.
   // slice past the end is just [], so a roster of three or more takes no placeholders at all.
+  const shown = explore.slice(0, 3);
+  const shownNames = new Set(shown.map((agent) => agent.name.toLowerCase()));
   const roster: Array<RosterCard & { example?: boolean }> = [
-    ...explore.slice(0, 3),
-    ...AGENTS_PLACEHOLDER.slice(explore.length).map((placeholder) => ({
-      ...placeholder,
-      example: true,
-    })),
+    ...shown,
+    // Never top up with a placeholder that duplicates a real Bot's name.
+    ...AGENTS_PLACEHOLDER.filter(
+      (placeholder) => !shownNames.has(placeholder.name.toLowerCase()),
+    )
+      .slice(0, Math.max(0, 3 - shown.length))
+      .map((placeholder) => ({ ...placeholder, example: true })),
   ];
 
   /*
@@ -327,13 +335,12 @@ function LocalStep() {
         Where your data lives
       </h1>
       <p className="mt-3 max-w-md text-center text-muted-foreground">
-        Your Bots and settings stay in this install's database. Conversations
-        and memory are kept in CopilotKit Intelligence, in CopilotKit's cloud
-        unless you host it yourself. What you ask goes to your AI model.
+        Your Bots and settings stay in this install&apos;s database.
+        Conversations and memory are kept by the intelligence service this
+        install is configured with. What you ask goes to your AI model.
       </p>
       <p className="type-caption mt-3 max-w-md text-center text-duet-ink-3">
-        CopilotKit also receives usage events. Set DO_NOT_TRACK=1 to turn them
-        off.
+        Usage events may be sent unless DO_NOT_TRACK=1 is set.
       </p>
       <div className="h-8" />
       <CapabilityDemo kind="approval" />
@@ -373,35 +380,11 @@ function AgentsStep() {
   );
 }
 
-/**
- * CopilotKit's other open products, named and described as the website's own Products menu has them
- * (copilotkit.ai). Somebody trying OpenDuet on their own machine is the person most likely to want
- * one of them, and this is the slide about what comes after trying it. `ref` tells CopilotKit the
- * visit came from onboarding.
- */
-const MORE_FROM_COPILOTKIT = [
-  {
-    name: "OpenBot",
-    line: `The self-hosted assistant ${appConfig.brand.productName} is built on.`,
-    href: "https://www.copilotkit.ai/openbot?ref=openduet_onboarding",
-  },
-  {
-    name: "OpenFuse",
-    line: "A personal agent with its own browser and files, on iOS, Android and web.",
-    href: "https://www.copilotkit.ai/openfuse?ref=openduet_onboarding",
-  },
-  {
-    name: "OpenDots",
-    line: "Always-on coworkers for text, calls and Slack.",
-    href: "https://www.copilotkit.ai/opendots?ref=openduet_onboarding",
-  },
-] as const;
-
 function OrganizationStep() {
   return (
-    <div className="w-full flex flex-col items-center justify-center">
+    <div className="flex w-full min-w-0 flex-col items-center justify-center px-1">
       <h1 className="text-3xl font-semibold tracking-tight max-w-md text-center [overflow-wrap:anywhere]">
-        Deploy it for your organization
+        Deploy {appConfig.brand.productName} for your organization
       </h1>
       <p className="mt-3 max-w-md text-center text-muted-foreground">
         Run one container image, or a Helm chart for EKS, GKE or AKS. Your
@@ -410,59 +393,6 @@ function OrganizationStep() {
       </p>
       <div className="h-8" />
       <CapabilityDemo kind="task" />
-      {/*
-       * The real controls on these slides, so they sit outside the frame: a frame means picture.
-       * New tabs, because following one must not cost this person their place in onboarding.
-       */}
-      <a
-        className={cn(
-          buttonVariants({ variant: "outline" }),
-          "mt-6 h-auto min-h-[44px] max-w-full whitespace-normal text-center",
-        )}
-        href={SELF_HOST_URL}
-        rel="noopener noreferrer"
-        target="_blank"
-      >
-        Get early access
-      </a>
-      <section
-        aria-labelledby="more-from-copilotkit"
-        className="mt-8 w-full max-w-lg"
-      >
-        <h2
-          className="type-sub px-1 font-medium text-duet-ink-2"
-          id="more-from-copilotkit"
-        >
-          More from CopilotKit
-        </h2>
-        <ul className="mt-2 overflow-hidden rounded-2xl border border-border">
-          {MORE_FROM_COPILOTKIT.map((product, index) => (
-            <li
-              className={index > 0 ? "border-t border-border" : undefined}
-              key={product.name}
-            >
-              <a
-                className="flex min-h-[44px] items-center gap-3 px-4 py-3 transition-colors hover:bg-muted/60 focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-duet-accent/40"
-                href={product.href}
-                rel="noopener noreferrer"
-                target="_blank"
-              >
-                <span className="min-w-0 flex-1">
-                  <span className="type-body block font-medium">
-                    {product.name}
-                  </span>
-                  <span className="type-sub block text-duet-ink-2">
-                    {product.line}
-                  </span>
-                </span>
-                <span aria-hidden className="text-duet-ink-3">
-                  ↗
-                </span>
-              </a>
-            </li>
-          ))}
-        </ul>
-      </section>
     </div>
   );
 }
@@ -493,7 +423,15 @@ function SetupStep({
         See what's ready and what needs setting up.
       </p>
       <div className="my-6" data-onboarding-finish={finished ? "" : undefined}>
-        <MicOrb size={56} state={finished ? "finished" : "idle"} />
+        <span
+          className={
+            finished
+              ? "block rounded-full border-2 border-emerald-500 p-0.5"
+              : "block"
+          }
+        >
+          <PhotorealAvatar size={56} />
+        </span>
       </div>
       <SetupChecklist
         leaveFor={leaveFor}
@@ -718,7 +656,9 @@ function RouteComponent() {
       initial={false}
       transition={{ duration: reduced ? 0 : 0.3, ease: "easeOut" }}
     >
-      {waiting ? null : (
+      {waiting ? (
+        <LoadingState label="Loading onboarding" rows={3} />
+      ) : (
         <OnboardingWizard
           finishLabel={`Start using ${appConfig.brand.productName}`}
           finishing={complete.isPending || finishedTo !== null}
@@ -727,7 +667,10 @@ function RouteComponent() {
           notice={
             complete.error ? (
               <p className="type-sub text-center text-duet-red" role="alert">
-                {complete.error.message}
+                {safeErrorMessage(
+                  complete.error,
+                  "Couldn't finish setup. Try again.",
+                )}
               </p>
             ) : null
           }

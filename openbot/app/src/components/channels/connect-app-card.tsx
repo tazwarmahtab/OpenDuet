@@ -92,7 +92,7 @@ export function ConnectAppCard({
         <p className="text-sm" role="status">
           {title} needs a key from you.{" "}
           <Link
-            className="underline underline-offset-2"
+            className="inline-flex min-h-11 items-center px-1 underline underline-offset-2"
             params={{ key: serverId }}
             to="/connections/$key"
           >
@@ -115,7 +115,7 @@ export function ConnectAppCard({
             <p className="text-sm" role="status">
               This browser blocked the tab.{" "}
               <a
-                className="underline underline-offset-2"
+                className="inline-flex min-h-11 items-center px-1 underline underline-offset-2"
                 href={blockedUrl}
                 rel="noreferrer"
                 target="_blank"

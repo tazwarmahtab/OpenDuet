@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useNavigate } from "@tanstack/react-router";
+import { LoadingState } from "@/components/shell/route-states";
 import { SkillAgents } from "@/components/skills/skill-agents";
 import { SkillFields } from "@/components/skills/skill-fields";
 import { saveSkillMutationOptions } from "@/lib/plugins/mutations";
@@ -28,7 +29,7 @@ export function EditSkill({ slug }: { slug: string }) {
   const saveSkill = useMutation(saveSkillMutationOptions(queryClient));
 
   /* Nothing while it loads. "Missing" and "not yet arrived" must not read the same. */
-  if (isPending) return null;
+  if (isPending) return <LoadingState label="Loading" rows={2} />;
 
   /*
    * No list is not a missing skill. `isPending` goes false on a failed read too, and the sentence

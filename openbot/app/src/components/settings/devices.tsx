@@ -1,5 +1,4 @@
 import { IconDeviceMobile, IconSend } from "@tabler/icons-react";
-import { appConfig } from "@/lib/generated/application-config";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { Fragment } from "react";
 import {
@@ -7,6 +6,7 @@ import {
   PageRows,
   PageSection,
 } from "@/components/layout/page-shell";
+import { LoadingState } from "@/components/shell/route-states";
 import { Button } from "@/components/ui/button";
 import {
   Item,
@@ -21,6 +21,7 @@ import {
   deliveryQueryOptions,
   removePushDeviceMutationOptions,
 } from "@/lib/delivery";
+import { appConfig } from "@/lib/generated/application-config";
 import { queryClient } from "@/query-client";
 
 const PLATFORM: Record<"ios" | "android", string> = {
@@ -43,8 +44,9 @@ export function NativeDevices() {
           {error.message}
         </p>
       ) : null}
-      {reach.isPending || !reach.data ? null : reach.data.devices.length ===
-        0 ? (
+      {reach.isPending || !reach.data ? (
+        <LoadingState label="Loading" rows={2} />
+      ) : reach.data.devices.length === 0 ? (
         <PageEmpty>No devices yet.</PageEmpty>
       ) : (
         <PageRows>
@@ -87,8 +89,9 @@ export function RecentDeliveries() {
           {reach.error.message}
         </p>
       ) : null}
-      {reach.isPending || !reach.data ? null : reach.data.deliveries.length ===
-        0 ? (
+      {reach.isPending || !reach.data ? (
+        <LoadingState label="Loading" rows={2} />
+      ) : reach.data.deliveries.length === 0 ? (
         <PageEmpty>No deliveries yet.</PageEmpty>
       ) : (
         <PageRows>

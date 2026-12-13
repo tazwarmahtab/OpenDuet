@@ -1,6 +1,7 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { PageSection } from "@/components/layout/page-shell";
+import { LoadingState } from "@/components/shell/route-states";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { saveInstructionsMutationOptions } from "@/lib/settings/mutations";
@@ -60,7 +61,9 @@ export function StandingInstructions() {
       description="Applies to every Bot in every conversation. A Bot's role says what it does. This says how you want it done, like your writing style."
       title="Standing instructions"
     >
-      {stored.isPending ? null : stored.error ? (
+      {stored.isPending ? (
+        <LoadingState label="Loading" rows={2} />
+      ) : stored.error ? (
         <p className="mt-4 text-destructive text-sm" role="alert">
           {stored.error.message}
         </p>

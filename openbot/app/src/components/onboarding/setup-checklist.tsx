@@ -3,6 +3,10 @@ import { Fragment, useState } from "react";
 import { GmailLogo, GoogleCalendarLogo } from "@/components/duet/google-logos";
 import type { DuetIconName } from "@/components/duet/icons";
 import { DuetCard, OutcomePill, Tile } from "@/components/duet/kit";
+import {
+  LoadingState,
+  safeErrorMessage,
+} from "@/components/shell/route-states";
 import { deliveryQueryOptions } from "@/lib/delivery";
 import { appConfig } from "@/lib/generated/application-config";
 import { connectAccountMutationOptions } from "@/lib/plugins/mutations";
@@ -70,7 +74,10 @@ export function SetupChecklist({
   const [problem, setProblem] = useState<string | null>(null);
   const connect = useMutation({
     ...connectAccountMutationOptions(returnTo),
-    onError: (error: Error) => setProblem(error.message),
+    onError: (error: Error) =>
+      setProblem(
+        safeErrorMessage(error, "Couldn't start connecting. Try again."),
+      ),
     onSuccess: (url) => {
       if (url === null) {
         setProblem("Couldn't start connecting. Try again.");
@@ -88,7 +95,7 @@ export function SetupChecklist({
   const checking = checklist.isFetching || recheck.isPending;
   const checkAgain = (
     <button
-      className="type-label h-9 self-center rounded-full px-4 font-semibold text-duet-ink-2 outline-none transition-colors hover:bg-duet-tile hover:text-duet-ink focus-visible:ring-3 focus-visible:ring-duet-violet/40 disabled:opacity-50"
+      className="type-label min-h-11 self-center rounded-full px-4 font-semibold text-duet-ink-2 outline-none transition-colors hover:bg-duet-tile hover:text-duet-ink focus-visible:ring-3 focus-visible:ring-duet-violet/40 disabled:opacity-50"
       disabled={checking}
       onClick={() => {
         setProblem(null);
@@ -118,7 +125,9 @@ export function SetupChecklist({
           {said}
         </p>
       ) : null}
-      {checklist.isPending ? null : checklist.error ? (
+      {checklist.isPending ? (
+        <LoadingState label="Loading" rows={2} />
+      ) : checklist.error ? (
         <>
           <p className="type-sub px-1 text-duet-red" role="alert">
             Couldn't check your setup. Check again, or carry on and look later
@@ -369,7 +378,7 @@ function Fix({
     return (
       <div className="mt-3 flex gap-2">
         <button
-          className="type-label h-9 rounded-full bg-duet-black px-4 font-semibold text-duet-on-black outline-none transition-[filter,transform,opacity] hover:brightness-125 focus-visible:ring-3 focus-visible:ring-duet-violet/40 active:scale-[0.97] disabled:opacity-50"
+          className="type-label min-h-11 rounded-full bg-duet-black px-4 font-semibold text-duet-on-black outline-none transition-[filter,transform,opacity] hover:brightness-125 focus-visible:ring-3 focus-visible:ring-duet-violet/40 active:scale-[0.97] disabled:opacity-50"
           disabled={connecting}
           onClick={() => onConnect(fix.serverId)}
           type="button"
@@ -377,7 +386,7 @@ function Fix({
           {connecting ? "Connecting…" : "Connect"}
         </button>
         <button
-          className="type-label h-9 rounded-full px-4 font-semibold text-duet-ink shadow-[inset_0_0_0_1px_var(--duet-hair)] outline-none transition-colors hover:bg-duet-tile focus-visible:ring-3 focus-visible:ring-duet-violet/40"
+          className="type-label min-h-11 rounded-full px-4 font-semibold text-duet-ink shadow-[inset_0_0_0_1px_var(--duet-hair)] outline-none transition-colors hover:bg-duet-tile focus-visible:ring-3 focus-visible:ring-duet-violet/40"
           onClick={onDismiss}
           type="button"
         >
@@ -391,7 +400,7 @@ function Fix({
     return (
       <div className="mt-3 flex gap-2">
         <button
-          className="type-label h-9 rounded-full bg-duet-black px-4 font-semibold text-duet-on-black outline-none transition-[filter,transform,opacity] hover:brightness-125 focus-visible:ring-3 focus-visible:ring-duet-violet/40 active:scale-[0.97]"
+          className="type-label min-h-11 rounded-full bg-duet-black px-4 font-semibold text-duet-on-black outline-none transition-[filter,transform,opacity] hover:brightness-125 focus-visible:ring-3 focus-visible:ring-duet-violet/40 active:scale-[0.97]"
           onClick={() => void requestNotificationPermission()}
           type="button"
         >

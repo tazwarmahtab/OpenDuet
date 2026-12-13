@@ -7,6 +7,7 @@ import {
   PageSection,
   PageShell,
 } from "@/components/layout/page-shell";
+import { LoadingState } from "@/components/shell/route-states";
 import { Button } from "@/components/ui/button";
 import {
   Item,
@@ -40,7 +41,9 @@ function PasswordsPage() {
       description="Logins you saved when signing a Bot in to a website. Bots never see them, and you confirm each use."
     >
       <PageSection title="Saved logins">
-        {logins.isPending ? null : logins.error ? (
+        {logins.isPending ? (
+          <LoadingState label="Loading" rows={2} />
+        ) : logins.error ? (
           <p className="text-destructive text-sm" role="alert">
             Couldn't load your passwords. Reload the page.
           </p>

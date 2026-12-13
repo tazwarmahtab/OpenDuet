@@ -46,7 +46,6 @@ import {
   PageChromeProvider,
   usePageChrome,
 } from "@/components/shell/page-chrome";
-import { tabForPath } from "@/components/shell/tab-bar";
 import {
   conversationTitle,
   firstPersonMessage,
@@ -54,6 +53,7 @@ import {
 } from "@/lib/channels/conversation-title";
 import { frameFirstDay } from "@/lib/channels/first-day";
 import { channelKeys } from "@/lib/channels/queries";
+import { tabForPath } from "@/lib/loy-presence/dock-nav";
 import { Route as ConversationRoute } from "@/routes/_authed/_app/channel/$channelId";
 import { settleReactWork } from "./settle-react-work";
 

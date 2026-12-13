@@ -6,6 +6,7 @@ import {
   PageRows,
   PageSection,
 } from "@/components/layout/page-shell";
+import { LoadingState } from "@/components/shell/route-states";
 import {
   Item,
   ItemActions,
@@ -46,7 +47,8 @@ export function TeamApprovalSettings() {
   );
   const error =
     inbox.error ?? team.error ?? changeTeamRule.error ?? revokeTeam.error;
-  if (inbox.isPending && !error) return null;
+  if (inbox.isPending && !error)
+    return <LoadingState label="Loading" rows={2} />;
   const settings = inbox.data?.team;
   const teamRules = inbox.data?.teamRules ?? [];
 

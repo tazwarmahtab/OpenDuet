@@ -28,7 +28,7 @@ import {
   useReportChatPresence,
   useReportFinish,
 } from "@/components/shell/chat-presence";
-import { ShellHeader } from "@/components/shell/header";
+import { LoyDock } from "@/components/shell/loy-dock";
 import { authKeys } from "@/lib/auth/queries";
 import { settleReactWork } from "./settle-react-work";
 
@@ -403,7 +403,7 @@ test("the composer reports what is typed, and the empty box a send leaves", asyn
   expect(seen.at(-1)).toBe("");
 });
 
-test("the header's orb is the one Chat reports to", async () => {
+test("the dock avatar ring is the one Chat reports to", async () => {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false, staleTime: Infinity } },
   });
@@ -418,7 +418,7 @@ test("the header's orb is the one Chat reports to", async () => {
     routeTree: createRootRoute({
       component: () => (
         <ChatPresenceProvider>
-          <ShellHeader floating menuOpen={false} onMenu={() => {}} />
+          <LoyDock onNewChannel={() => {}} />
           <Reporter turn={{ working: true }} />
         </ChatPresenceProvider>
       ),
@@ -430,8 +430,8 @@ test("the header's orb is the one Chat reports to", async () => {
       <RouterProvider router={router as never} />
     </QueryClientProvider>,
   );
-  const link = await view.findByRole("link", { name: /chat$/ });
-  expect(link.querySelector("[data-state]")?.getAttribute("data-state")).toBe(
-    "thinking",
-  );
+  const avatar = await view.findByRole("button", {
+    name: /navigation, thinking/,
+  });
+  expect(avatar.getAttribute("data-presence")).toBe("thinking");
 });

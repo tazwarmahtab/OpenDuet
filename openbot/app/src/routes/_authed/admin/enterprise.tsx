@@ -21,6 +21,7 @@ import {
   PageSection,
   PageShell,
 } from "@/components/layout/page-shell";
+import { LoadingState } from "@/components/shell/route-states";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -131,7 +132,9 @@ function EnterprisePage() {
           {failure.message}
         </p>
       ) : null}
-      {overview.isPending ? null : overview.error ? (
+      {overview.isPending ? (
+        <LoadingState label="Loading" rows={2} />
+      ) : overview.error ? (
         <p className="mt-4 text-destructive text-sm" role="alert">
           Couldn't load enterprise controls. Reload the page.
         </p>
@@ -610,7 +613,7 @@ function EnterpriseSections({
 
 function ModelUsage() {
   const usage = useQuery(modelUsageQueryOptions(30));
-  if (usage.isPending) return null;
+  if (usage.isPending) return <LoadingState label="Loading" rows={2} />;
   if (usage.error)
     return (
       <p className="mt-4 text-destructive text-sm" role="alert">
@@ -651,7 +654,7 @@ function ModelUsage() {
 
 function RecordedActions() {
   const actions = useQuery(actionRecordsQueryOptions());
-  if (actions.isPending) return null;
+  if (actions.isPending) return <LoadingState label="Loading" rows={2} />;
   if (actions.error)
     return (
       <p className="mt-4 text-destructive text-sm" role="alert">

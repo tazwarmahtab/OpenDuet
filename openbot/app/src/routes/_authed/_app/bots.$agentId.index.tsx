@@ -4,6 +4,7 @@ import { ManageSection } from "@/components/bot-profile/manage";
 import { BotProfile } from "@/components/bot-profile/profile";
 import { BotSettingsRows } from "@/components/bot-profile/settings-rows";
 import { PageShell } from "@/components/layout/page-shell";
+import { LoadingState } from "@/components/shell/route-states";
 import { agentQueryOptions } from "@/lib/agents/queries";
 
 export const Route = createFileRoute("/_authed/_app/bots/$agentId/")({
@@ -21,7 +22,9 @@ function BotProfilePage() {
       description="What this Bot is doing for you and how it's set up."
       title={agent.data?.name ?? "Bot"}
     >
-      {agent.isPending ? null : agent.error ? (
+      {agent.isPending ? (
+        <LoadingState label="Loading" rows={2} />
+      ) : agent.error ? (
         <p className="mt-6 text-destructive text-sm" role="alert">
           Couldn't open this Bot. It may not be shared with you.
         </p>

@@ -2,6 +2,8 @@ import { Dialog as DialogPrimitive } from "@base-ui/react/dialog";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useRef, useState } from "react";
 import { PillButton } from "@/components/approvals/approval-card";
+import { LoadingState } from "@/components/shell/route-states";
+import { useSheetPresence } from "@/hooks/use-sheet-presence";
 import { agentListQueryOptions } from "@/lib/agents/queries";
 import { clockTime } from "@/lib/approval-view";
 import {
@@ -9,7 +11,6 @@ import {
   approvalInboxOptions,
   waitingOnYou,
 } from "@/lib/approvals";
-import { useSheetPresence } from "@/hooks/use-sheet-presence";
 import { cn } from "@/lib/utils";
 import { queryClient } from "@/query-client";
 import { DuetIcon } from "./icons";
@@ -86,7 +87,9 @@ export function QuestionSheet({
                 <span aria-hidden />
               </header>
               <div className="min-h-0 flex-1 overflow-y-auto px-5 pb-5">
-                {inbox.isPending ? null : inbox.error ? (
+                {inbox.isPending ? (
+                  <LoadingState label="Loading" rows={2} />
+                ) : inbox.error ? (
                   <p className="type-sub text-duet-red" role="alert">
                     Couldn't open this question. Close it and try again.
                   </p>

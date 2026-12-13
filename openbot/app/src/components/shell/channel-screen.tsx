@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import { ChannelChat } from "@/components/channels/channel-chat";
 import { ChannelGlyph } from "@/components/duet/channel-look";
 import { TypingDots } from "@/components/duet/kit";
+import { LoadingState } from "@/components/shell/route-states";
 import { useMarkOpenChannelRead } from "@/lib/channels/mark-read";
 import {
   channelListQueryOptions,
@@ -17,8 +18,8 @@ import {
 import type { DuetChannel } from "@/lib/duet-channels/queries";
 import { useDuetChannels } from "@/lib/duet-channels/use-channel";
 import { queryClient } from "@/query-client";
-import { ScreenNotice } from "./chat-screen";
 import { ChannelSheet } from "./channel-sheet";
+import { ScreenNotice } from "./chat-screen";
 
 /**
  * One channel, opened from the drawer: its own thread with the Bot, drawn by the same chat Chat
@@ -39,7 +40,8 @@ export function ChannelScreen({ channelId }: { channelId: string }) {
   useKeepAsChannel(record);
 
   // Nothing while the first answers load: a placeholder inside a local round trip is a flicker.
-  if (agents.isPending || list.isPending || conversation.isPending) return null;
+  if (agents.isPending || list.isPending || conversation.isPending)
+    return <LoadingState label="Loading" rows={2} />;
   if (!bot || list.error || conversation.error || !conversation.data)
     return (
       <ScreenNotice alert>
@@ -120,7 +122,7 @@ function ChannelHeader({
         </div>
         <button
           aria-label="Edit channel"
-          className="duet-glass grid size-10 shrink-0 place-items-center rounded-full text-duet-ink shadow-duet-glass transition-transform focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-duet-violet/40 active:scale-95"
+          className="duet-glass grid size-11 shrink-0 place-items-center rounded-full text-duet-ink shadow-duet-glass transition-transform focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-duet-violet/40 active:scale-95"
           onClick={() => setEditing(true)}
           type="button"
         >
@@ -131,7 +133,7 @@ function ChannelHeader({
         <div className="flex items-center justify-between gap-3 rounded-[16px] bg-duet-tile px-4 py-2.5">
           <p className="type-sub text-duet-ink-2">This channel is archived.</p>
           <button
-            className="type-label shrink-0 rounded-full px-3 py-1.5 font-semibold text-duet-ink outline-none shadow-[inset_0_0_0_1px_var(--duet-hair)] transition-colors hover:bg-duet-card focus-visible:ring-3 focus-visible:ring-duet-violet/40 disabled:opacity-50"
+            className="type-label inline-flex min-h-11 shrink-0 items-center rounded-full px-3 font-semibold text-duet-ink outline-none shadow-[inset_0_0_0_1px_var(--duet-hair)] transition-colors hover:bg-duet-card focus-visible:ring-3 focus-visible:ring-duet-violet/40 disabled:opacity-50"
             disabled={unarchive.isPending}
             onClick={() =>
               unarchive.mutate({ id: channel.id, archived: false })

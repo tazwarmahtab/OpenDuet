@@ -6,6 +6,7 @@ import {
   PageRows,
   PageSection,
 } from "@/components/layout/page-shell";
+import { LoadingState } from "@/components/shell/route-states";
 import { Button } from "@/components/ui/button";
 import {
   Item,
@@ -57,7 +58,9 @@ export function BotResponsibilities({ agentId }: { agentId?: string }) {
       title="Goals"
     >
       {/* Pending, error, empty, rows — pending first, so no sentence asserts anything mid-fetch. */}
-      {goals.isPending ? null : goals.error ? (
+      {goals.isPending ? (
+        <LoadingState label="Loading" rows={2} />
+      ) : goals.error ? (
         <p role="alert" className="mt-4 text-destructive text-sm">
           {goals.error.message}
         </p>

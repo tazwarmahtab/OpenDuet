@@ -6,6 +6,7 @@ import {
   PageRows,
   PageSection,
 } from "@/components/layout/page-shell";
+import { LoadingState } from "@/components/shell/route-states";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -146,7 +147,9 @@ export function MemoryList({
       description={description}
       title="Your memories"
     >
-      {memories.isPending ? null : memories.error ? (
+      {memories.isPending ? (
+        <LoadingState label="Loading" rows={2} />
+      ) : memories.error ? (
         <p role="alert" className="mt-4 text-destructive text-sm">
           {memories.error.message}
         </p>

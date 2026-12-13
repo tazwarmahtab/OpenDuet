@@ -6,6 +6,7 @@ import {
   PageRows,
   PageSection,
 } from "@/components/layout/page-shell";
+import { LoadingState } from "@/components/shell/route-states";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -118,7 +119,9 @@ export function MemorySources({ agentId: fixedBot }: { agentId?: string }) {
       description="Apps you connected that this Bot can read show up here, and you can add more. Sources refresh every 15 minutes. Only this Bot sees what they hold."
       title="App sources"
     >
-      {sources.isPending ? null : sources.error ? (
+      {sources.isPending ? (
+        <LoadingState label="Loading" rows={2} />
+      ) : sources.error ? (
         <p role="alert" className="mt-4 text-destructive text-sm">
           {sources.error.message}
         </p>

@@ -12,6 +12,7 @@ import { DuetIcon } from "@/components/duet/icons";
 import { useServerWork } from "@/components/shell/chat-presence";
 import { MoreDisc } from "@/components/shell/header";
 import { usePageChrome } from "@/components/shell/page-chrome";
+import { LoadingState } from "@/components/shell/route-states";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -124,7 +125,7 @@ function RouteComponent() {
   usePageChrome({ title, column: "phone", status: true, serverWork, actions });
 
   // Nothing while the channel loads: a placeholder inside a local round trip is a flicker.
-  if (channel.isPending) return null;
+  if (channel.isPending) return <LoadingState label="Loading" rows={2} />;
   if (channel.error || !channel.data || !agentId)
     return (
       <PageNotice alert={!gone}>

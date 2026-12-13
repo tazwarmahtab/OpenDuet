@@ -7,6 +7,7 @@ import {
   PageSection,
   PageShell,
 } from "@/components/layout/page-shell";
+import { LoadingState } from "@/components/shell/route-states";
 import { Button } from "@/components/ui/button";
 import { useBotNames } from "@/lib/agents/bot-names";
 import {
@@ -164,7 +165,9 @@ function AuditPage() {
             all of them. Narrow the filter or dates to export the rest.
           </p>
         ) : null}
-        {events.isPending ? null : events.isError ? (
+        {events.isPending ? (
+          <LoadingState label="Loading" rows={2} />
+        ) : events.isError ? (
           <p className="mt-4 text-destructive text-sm" role="alert">
             Couldn't load the audit log. Reload the page.
           </p>

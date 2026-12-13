@@ -297,7 +297,7 @@ function ResourceRow({
     <>
       <span
         aria-hidden
-        className="grid size-9 shrink-0 place-items-center rounded-full bg-duet-card text-duet-ink-2 shadow-duet-card"
+        className="grid size-11 shrink-0 place-items-center rounded-full bg-duet-card text-duet-ink-2 shadow-duet-card"
       >
         <DuetIcon name={email ? "mail" : "calendar"} size={17} stroke={1.9} />
       </span>

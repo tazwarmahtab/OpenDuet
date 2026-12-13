@@ -13,6 +13,7 @@ import {
   PageSection,
 } from "@/components/layout/page-shell";
 import { SharedAppNotice } from "@/components/plugins/shared-app-notice";
+import { LoadingState } from "@/components/shell/route-states";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -44,6 +45,7 @@ import { Separator } from "@/components/ui/separator";
 import { countLabel } from "@/lib/agents/bot-summaries";
 import type { AgentProfile } from "@/lib/agents/queries";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
+import { appConfig } from "@/lib/generated/application-config";
 import {
   assignTeamBotMutationOptions,
   publishTeamBotMutationOptions,
@@ -53,7 +55,6 @@ import {
   unpublishTeamBotMutationOptions,
 } from "@/lib/team-bots";
 import { queryClient } from "@/query-client";
-import { appConfig } from "@/lib/generated/application-config";
 
 const list = (value: string) =>
   value
@@ -72,7 +73,7 @@ export function SharingSections({ agent }: { agent: AgentProfile }) {
   const unpublish = useMutation(unpublishTeamBotMutationOptions(queryClient));
   const [copied, setCopied] = useState(false);
   const [publishing, setPublishing] = useState(false);
-  if (data.isPending) return null;
+  if (data.isPending) return <LoadingState label="Loading" rows={2} />;
   if (data.error) {
     return (
       <p className="mt-6 text-destructive text-sm" role="alert">

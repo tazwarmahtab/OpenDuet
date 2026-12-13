@@ -6,6 +6,7 @@ import {
   PageRows,
   PageSection,
 } from "@/components/layout/page-shell";
+import { LoadingState } from "@/components/shell/route-states";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -191,7 +192,7 @@ export function LinkedAccountSection({
     queryClient.invalidateQueries({ queryKey: identityKeys.links() });
   };
   // Wait for the list so people with links never see the empty state while /providers answers first.
-  if (links.isPending) return null;
+  if (links.isPending) return <LoadingState label="Loading" rows={2} />;
   const state = linkedAccountsSectionState({
     data: links.data,
     error: links.error,

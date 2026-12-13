@@ -19,6 +19,7 @@ import {
   AccessRequestsSection,
   usePendingRequestCounts,
 } from "@/components/plugins/access-requests";
+import { LoadingState } from "@/components/shell/route-states";
 import {
   Item,
   ItemActions,
@@ -28,6 +29,11 @@ import {
 } from "@/components/ui/item";
 import { Separator } from "@/components/ui/separator";
 import {
+  moreAppsRow,
+  moreAppsSectionDescription,
+  providerVocabulary,
+} from "@/lib/plugins/provider-vocabulary";
+import {
   type CatalogueItem,
   connectionsQueryOptions,
   type PluginServer,
@@ -35,11 +41,6 @@ import {
   pluginsPageQueryOptions,
   pluginsProvider,
 } from "@/lib/plugins/queries";
-import {
-  moreAppsRow,
-  moreAppsSectionDescription,
-  providerVocabulary,
-} from "@/lib/plugins/provider-vocabulary";
 
 /**
  * What this deployment can reach, as one list per state.
@@ -146,7 +147,9 @@ function RouteComponent() {
       title="Plugins"
     >
       {/* Pending, error, empty, rows — pending first, so no sentence asserts anything mid-fetch. */}
-      {plugins.isPending ? null : plugins.error ? (
+      {plugins.isPending ? (
+        <LoadingState label="Loading" rows={2} />
+      ) : plugins.error ? (
         <p className="mt-12 text-destructive text-sm" role="alert">
           Couldn't load plugins. Reload the page.
         </p>

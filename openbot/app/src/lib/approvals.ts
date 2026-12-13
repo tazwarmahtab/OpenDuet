@@ -96,10 +96,11 @@ export function waitingOnYou(data: ApprovalInboxData | undefined): {
   questions: PersonQuestion[];
   count: number;
 } {
-  const requests = (data?.requests ?? []).filter(
-    (request) => request.status === "pending",
+  // Malformed payloads degrade to empty, never crash the shell (D-D4).
+  const requests = (Array.isArray(data?.requests) ? data.requests : []).filter(
+    (request) => request?.status === "pending" && Boolean(request?.action),
   );
-  const questions = data?.questions ?? [];
+  const questions = Array.isArray(data?.questions) ? data.questions : [];
   return { requests, questions, count: requests.length + questions.length };
 }
 /** How often the inbox is read again on its own, in ms. */
