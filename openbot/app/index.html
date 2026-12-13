@@ -2,8 +2,93 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <!-- viewport-fit=cover lets the installed app use the full screen; the shell must pad with env(safe-area-inset-*). -->
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <title>Loy</title>
+    <meta name="description" content="Loy, your proactive agent." />
+    <!-- Installable app (PWA): manifest + icons in public/, worker in public/sw.js. See openbot/docs/loy-app-packaging.md. -->
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="icon" type="image/svg+xml" href="/icons/loy.svg" />
+    <link rel="icon" type="image/png" sizes="32x32" href="/icons/loy-32.png" />
+    <link rel="apple-touch-icon" sizes="180x180" href="/icons/loy-180.png" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-title" content="Loy" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="theme-color" media="(prefers-color-scheme: light)" content="#fafafa" />
+    <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#0a0b0e" />
+    <script>
+      /*
+       * Install prompt + service worker registration. No UI lives here: the shell
+       * listens for `loy:install-available` / `loy:update-available` and calls
+       * window.loyInstall() / window.loyApplyUpdate() from its own controls.
+       */
+      (() => {
+        let installEvent = null;
+        addEventListener("beforeinstallprompt", (event) => {
+          event.preventDefault();
+          installEvent = event;
+          dispatchEvent(new CustomEvent("loy:install-available"));
+        });
+        addEventListener("appinstalled", () => {
+          installEvent = null;
+          dispatchEvent(new CustomEvent("loy:installed"));
+        });
+        window.loyInstall = async () => {
+          if (!installEvent) return "unavailable";
+          installEvent.prompt();
+          const choice = await installEvent.userChoice;
+          installEvent = null;
+          return choice.outcome;
+        };
+        window.loyApplyUpdate = () => {};
+
+        if (!("serviceWorker" in navigator) || !window.isSecureContext) return;
+        addEventListener("load", async () => {
+          // Only the built app registers a worker. In dev the entry is /src/main.tsx
+          // and a worker would cache a shell Vite is still rewriting; the build
+          // entry is a hashed /assets/ bundle. This also keeps every feature flag
+          // and dev behaviour exactly as it was.
+          if (!document.querySelector('script[src^="/assets/"]')) return;
+          try {
+            const registration = await navigator.serviceWorker.register("/sw.js", {
+              scope: "/",
+              updateViaCache: "none",
+            });
+            const offerUpdate = (worker) => {
+              if (!worker) return;
+              window.loyApplyUpdate = () => worker.postMessage({ type: "SKIP_WAITING" });
+              dispatchEvent(new CustomEvent("loy:update-available"));
+            };
+            if (registration.waiting && navigator.serviceWorker.controller) {
+              offerUpdate(registration.waiting);
+            }
+            registration.addEventListener("updatefound", () => {
+              const worker = registration.installing;
+              if (!worker) return;
+              worker.addEventListener("statechange", () => {
+                if (worker.state === "installed" && navigator.serviceWorker.controller) {
+                  offerUpdate(worker);
+                }
+              });
+            });
+            let reloading = false;
+            navigator.serviceWorker.addEventListener("controllerchange", () => {
+              if (reloading) return;
+              reloading = true;
+              location.reload();
+            });
+            const checkForUpdate = () => registration.update().catch(() => {});
+            setInterval(checkForUpdate, 60 * 60 * 1000);
+            document.addEventListener("visibilitychange", () => {
+              if (document.visibilityState === "visible") checkForUpdate();
+            });
+          } catch {
+            // No worker, no offline shell; the app itself is unaffected.
+          }
+        });
+      })();
+    </script>
     <!-- What scripts/start.sh looks for to tell this app from anything else on the port; the title is the product's name and changes with it. -->
     <meta name="openbot" content="app" />
     <!-- Sets the theme before the first paint. Must stay inline and classic: `defer` or `type="module"` runs too late. -->

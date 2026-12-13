@@ -66,6 +66,15 @@ export function isClientRoute(pathname: string): boolean {
   return !pathname.startsWith("/assets/") && !pathname.includes(".");
 }
 
+/** Cache headers for PWA entry files: always revalidate (unit K). */
+export function cacheHeadersFor(pathname: string): Record<string, string> {
+  if (pathname === "/sw.js")
+    return { "cache-control": "no-cache", "service-worker-allowed": "/" };
+  if (pathname === "/manifest.webmanifest" || pathname === "/offline.html")
+    return { "cache-control": "no-cache" };
+  return {};
+}
+
 /** Whether this is a call for the server rather than the app. */
 export function isApiCall(pathname: string): boolean {
   return pathname === "/api" || pathname.startsWith("/api/");
@@ -274,7 +283,8 @@ if (import.meta.main) {
       if (!wanted) return new Response("not found", { status: 404 });
 
       const found = file(wanted);
-      if (await found.exists()) return new Response(found);
+      if (await found.exists())
+        return new Response(found, { headers: cacheHeadersFor(url.pathname) });
       if (isClientRoute(url.pathname)) {
         return new Response(file(join(DIST, "index.html")));
       }
