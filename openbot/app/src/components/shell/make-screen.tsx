@@ -1,16 +1,15 @@
 import { PAGE_KIND_COLOURS, type PageKind } from "@openbot/shared/page-look";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { AnimatePresence, motion } from "motion/react";
+import { motion } from "motion/react";
 import { useEffect, useRef, useState } from "react";
 import { DuetIcon, type DuetIconName } from "@/components/duet/icons";
 import { DuetCard } from "@/components/duet/kit";
 import { PageCard, previewKind } from "@/components/duet/page-card";
 import { TaskStatusPill } from "@/components/duet/task-card";
-import { LoadingState } from "@/components/shell/route-states";
+import { InlineError, LoadingState } from "@/components/shell/route-states";
 import { primaryBot } from "@/lib/agents/primary-bot";
 import { agentListQueryOptions } from "@/lib/agents/queries";
-import { DURATION, EASE_OUT } from "@/lib/motion";
 import {
   type PageSummary,
   pageKeys,
@@ -24,10 +23,11 @@ import { ScreenScroll, ScreenTitle } from "./screen";
 
 /*
  * The Make tab: everything the Bot made for the person, as thumbnails two to a row, the most
- * recently changed first, with chips to show one kind. The + fans out what it can make. Picking one
- * opens Tasks' + sheet with a starter line ("Make a deck about …"), and Start now starts a task
- * whose Bot makes it with `make_page`. While that task works, a card for it leads the grid, and the
- * grid reads again every few seconds until what it made arrives.
+ * recently changed first, with chips to show one kind. The inline Make button opens the kinds
+ * in place. Picking one opens the new-task
+ * sheet with a starter line ("Make a deck about …"), and Start now starts a task whose Bot makes
+ * it with `make_page`. While that task works, a card for it leads the grid, and the grid reads
+ * again every few seconds until what it made arrives.
  */
 
 /** What the + offers, top to bottom, each with the line the sheet opens with. */
@@ -90,10 +90,6 @@ export function filterPages(
 
 /** How often the grid reads again while something started here is being made. */
 const MAKING_POLL_MS = 3_000;
-/** The gap between the + options as they fan out, nearest the + first. */
-const FAN_STAGGER_S = 0.045;
-/** Folding is quicker than fanning, so the gap between options folding away is shorter too. */
-const FOLD_STAGGER_S = 0.025;
 
 /** A task started here, with no page baseline until the list has been read. */
 type Started = {
@@ -295,24 +291,66 @@ export function MakeScreen() {
   if (agents.isPending) return <LoadingState label="Loading" rows={2} />;
   const shown = pages.data ? filterPages(pages.data, filter) : [];
   return (
-    <ScreenScroll
-      overlay={
-        bot ? (
-          <MakeFan
-            fanned={fanned}
-            onPick={(picked) => {
-              setFanned(false);
-              setSaved(false);
-              setKind(picked);
-            }}
-            onToggle={setFanned}
-          />
-        ) : null
-      }
-    >
-      <ScreenTitle title="Make">
-        {name ? `What ${name} made for you.` : "What your Bots made for you."}
-      </ScreenTitle>
+    <ScreenScroll>
+      <div className="flex items-start justify-between gap-3">
+        <ScreenTitle title="Make">
+          {name ? `What ${name} made for you.` : "What your Bots made for you."}
+        </ScreenTitle>
+        {bot ? (
+          <button
+            aria-controls="make-kinds"
+            aria-expanded={fanned}
+            aria-label={fanned ? "Close make options" : "Make something"}
+            className="mt-1 flex min-h-11 shrink-0 items-center gap-1.5 rounded-full bg-[#111114] pr-4 pl-3 text-[15px] font-semibold text-[#f3ead8] transition-transform focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-[#c2610f] active:scale-95 motion-reduce:transition-none"
+            onClick={() => setFanned(!fanned)}
+            type="button"
+          >
+            <span
+              className={cn(
+                "text-[#f5b53f] transition-transform duration-[var(--duet-dur-swap)] motion-reduce:transition-none",
+                fanned && "rotate-45",
+              )}
+            >
+              <DuetIcon name="plus" size={20} stroke={2.4} />
+            </span>
+            {fanned ? "Close" : "Make"}
+          </button>
+        ) : null}
+      </div>
+      {bot && fanned ? (
+        <ul
+          aria-label="What to make"
+          className="mb-4 flex flex-wrap gap-2"
+          id="make-kinds"
+        >
+          {MAKE_KINDS.map((option) => (
+            <li key={option.id}>
+              <button
+                aria-label={`Make: ${option.label}`}
+                className="type-row flex min-h-11 items-center gap-2.5 rounded-full py-1.5 pr-5 pl-1.5 text-left font-semibold text-duet-ink shadow-duet-glass transition-transform focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-[#c2610f] active:scale-95 motion-reduce:transition-none"
+                data-kind={option.id}
+                onClick={() => {
+                  setFanned(false);
+                  setSaved(false);
+                  setKind(option);
+                }}
+                style={{
+                  background: `color-mix(in srgb, ${PAGE_KIND_COLOURS[option.id]} 13%, var(--duet-card))`,
+                }}
+                type="button"
+              >
+                <span
+                  className="grid size-8 shrink-0 place-items-center rounded-full bg-duet-card shadow-duet-card"
+                  style={{ color: PAGE_KIND_COLOURS[option.id] }}
+                >
+                  <DuetIcon name={option.icon} size={19} stroke={1.9} />
+                </span>
+                {option.label}
+              </button>
+            </li>
+          ))}
+        </ul>
+      ) : null}
       {saved ? (
         <p className="type-sub mb-3 px-1 text-duet-ink-2" role="status">
           Saved for Up next on Tasks.
@@ -321,15 +359,17 @@ export function MakeScreen() {
       {pages.isPending ? (
         <LoadingState label="Loading" rows={2} />
       ) : pages.error ? (
-        <p className="type-sub px-1 text-duet-red" role="alert">
-          Couldn't load what was made. Reload the page.
-        </p>
+        <InlineError
+          message="Couldn't load what was made."
+          onRetry={() => void pages.refetch()}
+          retrying={pages.isFetching}
+        />
       ) : pages.data.length === 0 && making.length === 0 ? (
         <DuetCard className="px-4 py-4">
           <p className="type-row font-semibold">Nothing made yet.</p>
           <p className="type-sub mt-0.5 text-duet-ink-2">
-            Tap + to choose what to make. What {name ?? "your Bot"} makes shows
-            up here.
+            Tap Make to choose what to make. What {name ?? "your Bot"} makes
+            shows up here.
           </p>
         </DuetCard>
       ) : (
@@ -341,7 +381,7 @@ export function MakeScreen() {
               {MAKE_FILTERS.find(
                 (entry) => entry.id === filter,
               )?.label.toLowerCase()}{" "}
-              yet. Tap + to make one.
+              yet. Tap Make to make one.
             </p>
           ) : (
             <ul aria-label="Made for you" className="grid grid-cols-2 gap-3">
@@ -375,8 +415,6 @@ export function MakeScreen() {
           )}
         </>
       )}
-      {/* Room for the last row to scroll clear of the +. */}
-      {bot ? <div aria-hidden className="h-16" /> : null}
       {kind && bot ? (
         <NewTaskSheet
           bot={bot}
@@ -398,7 +436,7 @@ export function MakeScreen() {
             ]);
           }}
           onClose={() => setKind(null)}
-          question={`What should ${bot.name} make?`}
+          question={`What should ${bot.name} create?`}
           starter={kind.starter}
         />
       ) : null}
@@ -492,154 +530,5 @@ function MakingCard({
         </div>
       </DuetCard>
     </Link>
-  );
-}
-
-/**
- * The + and what it fans out: Page, Deck, Dashboard and Doc as pills stacked over it, the nearest
- * first, a beat apart. The + turns into × while they are out, and a tap anywhere else, or Escape,
- * folds them away. With reduced motion they fade in place.
- *
- * Each pill grows out of the +, from its right edge, and folds back into it farthest first, so the
- * stack reads as coming from the button and going back into it. The list stays drawn until the last
- * pill has folded (`folding`): it was `hidden` the moment the + was pressed again, which hid the
- * fold before it could play, so the pills vanished on one frame.
- */
-function MakeFan({
-  fanned,
-  onToggle,
-  onPick,
-}: {
-  fanned: boolean;
-  onToggle: (fanned: boolean) => void;
-  onPick: (kind: MakeKind) => void;
-}) {
-  const reduced = useReducedMotionPreference();
-  // Still drawn while the pills fold away; hidden once the last one has gone.
-  const [folding, setFolding] = useState(false);
-  const [wasFanned, setWasFanned] = useState(fanned);
-  if (wasFanned !== fanned) {
-    setWasFanned(fanned);
-    setFolding(!fanned);
-  }
-  useEffect(() => {
-    if (!fanned) return;
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") onToggle(false);
-    };
-    document.addEventListener("keydown", onKey);
-    return () => document.removeEventListener("keydown", onKey);
-  }, [fanned, onToggle]);
-  const last = MAKE_KINDS.length - 1;
-  return (
-    // The icon-only + keeps its touch size when text grows, leaving room for a full-sized pill.
-    <div className="contents [--make-plus-size:56px]">
-      <AnimatePresence>
-        {fanned ? (
-          <motion.button
-            animate={{ opacity: 1 }}
-            aria-label="Close"
-            className="absolute inset-0 z-20 cursor-default bg-duet-surface/70 backdrop-blur-[3px]"
-            exit={{ opacity: 0 }}
-            initial={{ opacity: 0 }}
-            key="scrim"
-            onClick={() => onToggle(false)}
-            tabIndex={-1}
-            transition={{ duration: DURATION.swap, ease: EASE_OUT }}
-            type="button"
-          />
-        ) : null}
-      </AnimatePresence>
-      <ul
-        aria-label="What to make"
-        // The 16px padding contains the rise animation and focus rings without moving the pills.
-        // Cap the stack above the +; this overlay cannot use the screen body's scroll container.
-        className="absolute right-[calc(1rem-16px)] bottom-[calc(var(--duet-tab-space,0px)+var(--make-plus-size)+10px)] z-30 flex max-h-[calc(100%-var(--duet-tab-space,0px)-var(--make-plus-size)-18px)] max-w-[calc(100%-2rem+32px)] flex-col items-end gap-2.5 overflow-y-auto overscroll-contain p-[16px] [scroll-padding:16px]"
-        hidden={!fanned && !folding}
-        id="make-kinds"
-      >
-        <AnimatePresence onExitComplete={() => setFolding(false)}>
-          {fanned
-            ? MAKE_KINDS.map((kind, index) => {
-                // Nearest the + goes first, so the stack unfolds upward from it.
-                const order = last - index;
-                return (
-                  <motion.li
-                    animate={{ opacity: 1, y: 0, scale: 1 }}
-                    className="pointer-events-auto max-w-full shrink-0 origin-bottom-right"
-                    exit={
-                      reduced
-                        ? { opacity: 0, transition: { duration: DURATION.tap } }
-                        : {
-                            opacity: 0,
-                            y: 10,
-                            scale: 0.92,
-                            transition: {
-                              duration: DURATION.tap,
-                              ease: EASE_OUT,
-                              // Farthest from the + first, so the stack folds down into it.
-                              delay: index * FOLD_STAGGER_S,
-                            },
-                          }
-                    }
-                    initial={
-                      reduced
-                        ? { opacity: 0 }
-                        : { opacity: 0, y: 14, scale: 0.92 }
-                    }
-                    key={kind.id}
-                    transition={
-                      reduced
-                        ? { duration: DURATION.tap }
-                        : {
-                            type: "spring",
-                            stiffness: 520,
-                            damping: 34,
-                            delay: order * FAN_STAGGER_S,
-                          }
-                    }
-                  >
-                    <button
-                      aria-label={`Make a ${kind.label.toLowerCase()}`}
-                      className="type-row flex min-h-11 max-w-full items-center gap-2.5 rounded-full py-1.5 pr-5 pl-1.5 text-left font-semibold text-duet-ink shadow-duet-glass transition-transform focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-duet-violet/40 active:scale-95"
-                      data-kind={kind.id}
-                      style={{
-                        background: `color-mix(in srgb, ${PAGE_KIND_COLOURS[kind.id]} 13%, var(--duet-card))`,
-                      }}
-                      onClick={() => onPick(kind)}
-                      type="button"
-                    >
-                      <span
-                        className="grid size-8 shrink-0 place-items-center rounded-full bg-duet-card shadow-duet-card"
-                        style={{ color: PAGE_KIND_COLOURS[kind.id] }}
-                      >
-                        <DuetIcon name={kind.icon} size={19} stroke={1.9} />
-                      </span>
-                      {kind.label}
-                    </button>
-                  </motion.li>
-                );
-              })
-            : null}
-        </AnimatePresence>
-      </ul>
-      <button
-        aria-controls="make-kinds"
-        aria-expanded={fanned}
-        aria-label={fanned ? "Close" : "Make something"}
-        className="absolute right-4 bottom-[calc(var(--duet-tab-space,0px)+14px)] z-30 grid size-[var(--make-plus-size)] place-items-center rounded-full bg-duet-black text-duet-on-black shadow-duet-raised transition-[filter,transform] hover:brightness-125 focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-duet-violet/40 active:scale-95"
-        onClick={() => onToggle(!fanned)}
-        type="button"
-      >
-        <span
-          className={cn(
-            "transition-transform duration-[var(--duet-dur-swap)] motion-reduce:transition-none",
-            fanned && "rotate-45",
-          )}
-        >
-          <DuetIcon name="plus" size={26} stroke={2.4} />
-        </span>
-      </button>
-    </div>
   );
 }

@@ -1,30 +1,17 @@
-import { useState } from "react";
-import tazAvatar from "@/assets/taz-avatar.webp";
 import { MicOrb } from "@/components/duet/mic-orb";
 import type { OrbColour } from "@/components/duet/mic-orb-draw";
 import { isTenantBot } from "@/lib/agents/primary-bot";
+import type { VisemeCue } from "@/lib/avatar/lip-sync";
+import {
+  type AvatarAudio,
+  type AvatarSpeech,
+  type AvatarState,
+  type MouthFrame,
+  PhotorealAvatar,
+} from "./living-avatar";
 
-/**
- * The tenant Bot's photorealistic avatar (local trial, 2026-12-11): Taz in the navy dragon
- * souvenir jacket, square head/upper-body crop of the full-body image in
- * `src/assets/taz-avatar-full.webp`. Revert by drawing the Ocean mic orb for the tenant Bot
- * again in `AbstractAvatar` and `ChannelAvatar`'s `Face`.
- */
-export function PhotorealAvatar({ size }: { size: number }) {
-  const [failed, setFailed] = useState(false);
-  // A failed asset falls back to the orb, never a broken-image disc (C-D8).
-  if (failed) return <MicOrb size={size} still />;
-  return (
-    <img
-      alt=""
-      className="shrink-0 rounded-full object-cover"
-      height={size}
-      onError={() => setFailed(true)}
-      src={tazAvatar}
-      width={size}
-    />
-  );
-}
+export type { AvatarAudio, AvatarSpeech, AvatarState, MouthFrame };
+export { PhotorealAvatar };
 
 /** The orb's colours another Bot can wear: every one but Ocean, which no Bot wears while the tenant's own Bot has its photo. */
 const OTHER_COLOURS: readonly OrbColour[] = ["ember", "lime", "graphite"];
@@ -46,15 +33,21 @@ export function orbColourFor(id: string): OrbColour {
 }
 
 /**
- * A Bot's face: the tenant's own Bot wears its photorealistic avatar; every other Bot wears the
- * mic orb, still, its glow left unclipped, in one of the orb's colours picked from its id, so a
- * roster reads as one family. It used to be an abstract gradient disc, which on the onboarding
- * roster sat beside the tenant Bot's orb as something from another product.
+ * A Bot's face: the tenant's own Bot wears the transparent living character (animated where the size
+ * allows, in `state` when the surface holds a real one); every other Bot wears the mic orb,
+ * still, its glow left unclipped, in one of the orb's colours picked from its id, so a roster
+ * reads as one family.
  */
 export function AbstractAvatar({
   id,
   name,
   size = 40,
+  state = "idle",
+  audio,
+  speech,
+  visemes,
+  visemeStartAt,
+  onMouthFrame,
 }: {
   /** The Bot's id: whether this is the tenant's own Bot, and which colour any other Bot wears. */
   id: string;
@@ -65,6 +58,15 @@ export function AbstractAvatar({
    */
   seed?: string;
   size?: number;
+  /** A real state the surface holds (voice call speaking/listening); idle elsewhere. */
+  state?: AvatarState;
+  /** Real speech audio for lip-sync (tenant Bot only; other Bots keep the orb). */
+  audio?: AvatarAudio | null;
+  /** Utterance text for the phoneme timeline (tenant Bot only). */
+  speech?: AvatarSpeech | null;
+  visemes?: readonly VisemeCue[];
+  visemeStartAt?: number;
+  onMouthFrame?: (frame: MouthFrame) => void;
 }) {
   const own = isTenantBot(id);
   return (
@@ -77,7 +79,15 @@ export function AbstractAvatar({
       {/* The drawing carries its own role; hidden so the coworker is announced once, by name. */}
       <span aria-hidden="true" className="contents">
         {own ? (
-          <PhotorealAvatar size={size} />
+          <PhotorealAvatar
+            audio={audio}
+            onMouthFrame={onMouthFrame}
+            size={size}
+            speech={speech}
+            state={state}
+            visemes={visemes}
+            visemeStartAt={visemeStartAt}
+          />
         ) : (
           <MicOrb colour={orbColourFor(id)} size={size} still />
         )}

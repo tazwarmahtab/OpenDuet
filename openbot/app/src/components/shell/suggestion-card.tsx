@@ -38,7 +38,7 @@ export function SuggestionCard({
   /** True while an answer is on its way, from either a drag or a button. */
   busy?: boolean;
   error?: string | null;
-  /** The dock's glass, for a card that floats over the conversation. */
+  /** The shell's glass, for a card that floats over the conversation. */
   glass?: boolean;
   onAnswer: AnswerSuggestion;
 }) {

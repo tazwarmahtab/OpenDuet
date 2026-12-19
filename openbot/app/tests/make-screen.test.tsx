@@ -28,7 +28,6 @@ import { agentKeys } from "@/lib/agents/queries";
 import { type PageSummary, pageKeys } from "@/lib/pages/queries";
 import { type TaskRecord, taskKeys } from "@/lib/tasks/queries";
 import { queryClient } from "@/query-client";
-import { runMotionFrames } from "./run-motion-frames";
 import { settleReactWork } from "./settle-react-work";
 
 /**
@@ -243,7 +242,7 @@ function expectFinalPageCache() {
 
 async function startMaking(view: ReturnType<typeof app>["view"]) {
   fireEvent.click(await view.findByRole("button", { name: "Make something" }));
-  fireEvent.click(view.getByRole("button", { name: "Make a slides" }));
+  fireEvent.click(view.getByRole("button", { name: "Make: Slides" }));
   const sheet = await view.findByRole("dialog");
   const field = within(sheet).getByRole("textbox");
   fireEvent.focus(field);
@@ -825,7 +824,7 @@ test("the chips show one kind at a time, and a kind with nothing yet says how to
     ),
   );
   expect(
-    second.view.getByText("No slides yet. Tap + to make one."),
+    second.view.getByText("No slides yet. Tap Make to make one."),
   ).toBeTruthy();
   expect(second.view.queryByRole("list", { name: "Made for you" })).toBeNull();
 });
@@ -837,25 +836,24 @@ test("with nothing made yet, Make says what will appear and how", async () => {
   expect(await view.findByText("Nothing made yet.")).toBeTruthy();
   expect(
     view.getByText(
-      "Tap + to choose what to make. What OpenDuet makes shows up here.",
+      "Tap Make to choose what to make. What OpenDuet makes shows up here.",
     ),
   ).toBeTruthy();
   expect(view.queryByRole("list", { name: "Made for you" })).toBeNull();
   expect(view.queryByRole("group", { name: "Show" })).toBeNull();
 });
 
-test("the + fans out Page, Deck, Dashboard and Doc, nearest first, and folds them away", async () => {
-  reducedMotion(false);
+test("Make opens the kinds inline, in place, and Close folds them away", async () => {
   listed = [];
   serving();
   const { view } = app();
-  const plus = await view.findByRole("button", { name: "Make something" });
-  expect(plus.getAttribute("aria-expanded")).toBe("false");
-  expect(view.queryByRole("button", { name: "Make a slides" })).toBeNull();
+  const create = await view.findByRole("button", { name: "Make something" });
+  expect(create.getAttribute("aria-expanded")).toBe("false");
+  expect(view.queryByRole("button", { name: "Make: Slides" })).toBeNull();
 
-  fireEvent.click(plus);
-  const fan = view.getByRole("list", { name: "What to make" });
-  const options = within(fan).getAllByRole("button");
+  fireEvent.click(create);
+  const kinds = view.getByRole("list", { name: "What to make" });
+  const options = within(kinds).getAllByRole("button");
   expect(options.map((option) => option.textContent)).toEqual([
     "Design System",
     "Design",
@@ -864,45 +862,18 @@ test("the + fans out Page, Deck, Dashboard and Doc, nearest first, and folds the
     "Docs",
     "Web page",
   ]);
-  expect(view.getByRole("button", { name: "Close", expanded: true })).toBe(
-    plus,
-  );
-  // They rise into place from below, a beat apart, so they start lower and smaller.
-  const items = [...fan.querySelectorAll("li")];
-  for (const item of items)
-    expect(item.style.transform).toContain("translateY");
-
-  // Escape folds them away. The list stays drawn while they fold back into the +, rather than
-  // being hidden on the press, which hid the fold before it could play.
-  fireEvent.keyDown(document, { key: "Escape" });
-  expect(plus.getAttribute("aria-expanded")).toBe("false");
-  expect(fan.hidden).toBe(false);
-  expect(within(fan).getAllByRole("button")).toHaveLength(6);
-  // Motion draws only on a frame, and this DOM gets none of its own: run them by hand until the
-  // last pill has folded, and the list is hidden again.
-  await runMotionFrames(40);
-  await waitFor(() =>
-    expect(view.queryByRole("button", { name: "Make a slides" }) === null).toBe(
-      true,
-    ),
-  );
-  expect(fan.hidden).toBe(true);
-});
-
-test("with reduced motion the options fade in place, without rising", async () => {
-  reducedMotion(true);
-  listed = [];
-  serving();
-  const { view } = app();
-  fireEvent.click(await view.findByRole("button", { name: "Make something" }));
-  const fan = view.getByRole("list", { name: "What to make" });
-  expect(within(fan).getAllByRole("button")).toHaveLength(6);
-  for (const item of fan.querySelectorAll("li")) {
-    expect((item as HTMLElement).style.transform ?? "").not.toContain(
-      "translateY",
-    );
-    expect((item as HTMLElement).style.opacity).toBe("0");
-  }
+  // Inline, not floating: the list sits in the screen flow, no fixed/absolute overlay.
+  expect(kinds.className).not.toContain("absolute");
+  expect(kinds.className).not.toContain("fixed");
+  const close = view.getByRole("button", { name: "Close make options" });
+  expect(close.getAttribute("aria-expanded")).toBe("true");
+  fireEvent.click(close);
+  expect(view.queryByRole("list", { name: "What to make" })).toBeNull();
+  expect(
+    view
+      .getByRole("button", { name: "Make something" })
+      .getAttribute("aria-expanded"),
+  ).toBe("false");
 });
 
 test("Deck opens the + sheet with its starter and the blank selected; Start now starts a task whose card leads the grid until the deck arrives", async () => {
@@ -913,10 +884,10 @@ test("Deck opens the + sheet with its starter and the blank selected; Start now 
   const { view, router } = app();
   await view.findByRole("list", { name: "Made for you" });
   fireEvent.click(view.getByRole("button", { name: "Make something" }));
-  fireEvent.click(view.getByRole("button", { name: "Make a slides" }));
+  fireEvent.click(view.getByRole("button", { name: "Make: Slides" }));
 
   const sheet = await view.findByRole("dialog", {
-    name: "What should OpenDuet make?",
+    name: "What should OpenDuet create?",
   });
   const field = within(sheet).getByRole("textbox") as HTMLTextAreaElement;
   const starter = MAKE_KINDS.find((kind) => kind.id === "slides")?.starter;
@@ -942,7 +913,7 @@ test("Deck opens the + sheet with its starter and the blank selected; Start now 
   );
   await waitFor(() =>
     expect(
-      view.queryByRole("dialog", { name: "What should OpenDuet make?" }) ===
+      view.queryByRole("dialog", { name: "What should OpenDuet create?" }) ===
         null,
     ).toBe(true),
   );
@@ -995,7 +966,7 @@ test("Save for Up next from Make says where it went", async () => {
   }) as unknown as typeof fetch;
   const { view } = app();
   fireEvent.click(await view.findByRole("button", { name: "Make something" }));
-  fireEvent.click(view.getByRole("button", { name: "Make a docs" }));
+  fireEvent.click(view.getByRole("button", { name: "Make: Docs" }));
   const sheet = await view.findByRole("dialog");
   const field = within(sheet).getByRole("textbox") as HTMLTextAreaElement;
   expect(field.value).toBe("Write a doc about …");

@@ -3,6 +3,7 @@ import { bodyLimit } from "hono/body-limit";
 import type { AgentProfileStore } from "../agents/profile-store";
 import type { AppVariables } from "../auth/guards";
 import type { ChannelStore } from "../channels/routes";
+import { createHeygenRoutes } from "./heygen-routes";
 import { createLiveAvatarRoutes } from "./live-avatar-routes";
 import { createNuanceRoutes } from "./nuance-routes";
 import {
@@ -37,6 +38,7 @@ export function createVoiceRoutes(
   app.route("/sessions", createVoiceSessionRoutes(sessions));
   app.route("/nuance", createNuanceRoutes(requireUser));
   app.route("/live-avatar", createLiveAvatarRoutes(requireUser));
+  app.route("/heygen", createHeygenRoutes(requireUser));
   app.get("/config", (context) => {
     context.header("Cache-Control", "no-store");
     if (!provider || !channels || !profiles)

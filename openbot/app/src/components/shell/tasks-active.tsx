@@ -7,7 +7,7 @@ import { DuetIcon } from "@/components/duet/icons";
 import type { TileTone } from "@/components/duet/kit";
 import { SafeSvg } from "@/components/duet/page-rich-block";
 import { TryTaskAgain } from "@/components/duet/task-card";
-import { LoadingState } from "@/components/shell/route-states";
+import { InlineError, LoadingState } from "@/components/shell/route-states";
 import type { AgentProfile } from "@/lib/agents/queries";
 import { clockTime } from "@/lib/approval-view";
 import {
@@ -41,7 +41,7 @@ import {
   RowButton,
   workingRow,
 } from "./activity-screen";
-import { useReportFinish } from "./chat-presence";
+import { useReportConcern, useReportFinish } from "./chat-presence";
 
 /** How long a checked task stays where it is before it moves to Resolved, so its check is seen. */
 export const CHECK_HOLD_MS = 450;
@@ -158,16 +158,19 @@ export function ActiveView({
   });
 
   const problems = [
-    tasks.error ? "Couldn't load your tasks. Reload the page." : null,
-    inbox.error
-      ? "Couldn't load what is waiting on you. Reload the page."
-      : null,
+    tasks.error ? "Couldn't load your tasks." : null,
+    inbox.error ? "Couldn't load what is waiting on you." : null,
     activity.error && bot
-      ? `Couldn't load what ${bot.name} is working on. Reload the page.`
+      ? `Couldn't load what ${bot.name} is working on.`
       : null,
     stop.error?.message ?? null,
     resolve.error?.message ?? null,
   ].filter((problem): problem is string => Boolean(problem));
+  const retryProblems = () => {
+    void tasks.refetch();
+    void inbox.refetch();
+    if (bot) void activity.refetch();
+  };
 
   const drawItem = (item: ActiveItem<ActivityRow>): ReactNode => {
     switch (item.kind) {
@@ -178,10 +181,13 @@ export function ActiveView({
             <TaskLine
               busy={resolve.isPending && resolve.variables?.id === item.task.id}
               item={item}
-              onCheck={(done, failed) =>
+              onCheck={(done, failed, succeeded) =>
                 resolve.mutate(
                   { id: item.task.id, done },
-                  { onError: () => failed() },
+                  {
+                    onError: () => failed(),
+                    onSuccess: () => succeeded?.(),
+                  },
                 )
               }
             />
@@ -238,9 +244,12 @@ export function ActiveView({
   return (
     <div className="flex flex-col gap-9">
       {problems.map((problem) => (
-        <p className="type-sub px-1 text-duet-red" key={problem} role="alert">
-          {problem}
-        </p>
+        <InlineError
+          key={problem}
+          message={problem}
+          onRetry={retryProblems}
+          retrying={tasks.isFetching || inbox.isFetching || activity.isFetching}
+        />
       ))}
       {groups.length === 0 ? (
         <EmptyActive query={query} />
@@ -309,7 +318,11 @@ function Group({
     </span>
   ) : null;
   return (
-    <section aria-label={group.label} className="flex flex-col gap-5">
+    <section
+      aria-label={group.label}
+      className="flex flex-col gap-5"
+      id={`tasks-${group.id}`}
+    >
       {/*
        * Wraps at large text: the heading keeps its words on one line, and "Updated …" drops under
        * it on the right, rather than squeezing "Needs input 1" into a column a word wide.
@@ -407,8 +420,8 @@ function TaskLine({
 }: {
   item: Extract<ActiveItem<ActivityRow>, { kind: "task" }>;
   busy: boolean;
-  /** `failed` empties the check if marking it done did not work. */
-  onCheck: (done: boolean, failed: () => void) => void;
+  /** `failed` empties the check if marking it done did not work; `succeeded` fires only when it saved. */
+  onCheck: (done: boolean, failed: () => void, succeeded?: () => void) => void;
 }) {
   const { task, status } = item;
   return (
@@ -459,10 +472,11 @@ function CheckBox({
   title: string;
   done: boolean;
   busy: boolean;
-  onCheck: (done: boolean, failed: () => void) => void;
+  onCheck: (done: boolean, failed: () => void, succeeded?: () => void) => void;
 }) {
   const [landing, setLanding] = useState(false);
   const reportFinish = useReportFinish();
+  const reportConcern = useReportConcern();
   const filled = done || landing;
   return (
     <button
@@ -476,8 +490,16 @@ function CheckBox({
           return;
         }
         setLanding(true);
-        reportFinish();
-        onCheck(true, () => setLanding(false));
+        // `happy` only when marking done really saved, `concerned` when it
+        // did not — never on the tap alone, which can still fail.
+        onCheck(
+          true,
+          () => {
+            setLanding(false);
+            reportConcern();
+          },
+          () => reportFinish(),
+        );
       }}
       type="button"
     >

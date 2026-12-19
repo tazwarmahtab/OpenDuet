@@ -7,7 +7,7 @@ import {
   approvalInboxOptions,
   INBOX_POLL_MS,
 } from "@/lib/approvals";
-import { useReportFinish } from "./chat-presence";
+import { useReportConcern, useReportFinish } from "./chat-presence";
 
 /** How often the inbox is read while something the person allowed is running, so its finish is on time. */
 const RUNNING_POLL_MS = 2_000;
@@ -30,6 +30,20 @@ export function finishedForYou(request: ApprovalRequest): boolean {
     ALLOWED.has(request.decision) &&
     personWasAsked(request) &&
     !request.result?.error
+  );
+}
+
+/**
+ * The same action, ended in an error: the person allowed it and it failed.
+ * That is a real failure and earns `concerned`, where a refusal (also
+ * completed) earns nothing — the person chose that.
+ */
+export function failedForYou(request: ApprovalRequest): boolean {
+  return (
+    request.status === "completed" &&
+    ALLOWED.has(request.decision) &&
+    personWasAsked(request) &&
+    Boolean(request.result?.error)
   );
 }
 
@@ -61,14 +75,17 @@ export function inboxPollFor(
  */
 export function useFinishedForYou(
   onFinished: (request: ApprovalRequest) => void,
+  onFailed?: (request: ApprovalRequest) => void,
 ) {
   const { data } = useQuery({
     ...approvalInboxOptions(),
     refetchInterval: (query) => inboxPollFor(query.state.data, Date.now()),
   });
   const notify = useRef(onFinished);
+  const notifyFailed = useRef(onFailed);
   useEffect(() => {
     notify.current = onFinished;
+    notifyFailed.current = onFailed;
   });
   // The ids already completed when last read; null until the inbox is first read.
   const completed = useRef<Set<string> | null>(null);
@@ -85,12 +102,16 @@ export function useFinishedForYou(
       if (completed.current.has(request.id)) continue;
       completed.current.add(request.id);
       if (finishedForYou(request)) notify.current(request);
+      else if (failedForYou(request)) notifyFailed.current?.(request);
     }
   }, [data]);
 }
 
-/** Reports every finish `useFinishedForYou` sees to the header, whose orb plays a check for it. */
+/**
+ * Reports every finish `useFinishedForYou` sees to the header, whose character plays `happy`
+ * for it, and every allowed action that errored as `concerned`.
+ */
 export function FinishedForYou() {
-  useFinishedForYou(useReportFinish());
+  useFinishedForYou(useReportFinish(), useReportConcern());
   return null;
 }

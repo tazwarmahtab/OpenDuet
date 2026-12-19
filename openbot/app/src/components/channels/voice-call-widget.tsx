@@ -8,8 +8,12 @@ import {
 } from "@tabler/icons-react";
 import { useQuery } from "@tanstack/react-query";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
-import { useState } from "react";
-import { AbstractAvatar } from "@/components/agents/abstract-avatar";
+import { useEffect, useRef, useState } from "react";
+import {
+  AbstractAvatar,
+  PhotorealAvatar,
+} from "@/components/agents/abstract-avatar";
+import { HeyGenLiveAvatar } from "@/components/channels/heygen-live-avatar";
 import { IconWaveform } from "@/components/icons/waveform";
 import { safeErrorMessage } from "@/components/shell/route-states";
 import { Button } from "@/components/ui/button";
@@ -21,10 +25,66 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { LiveWaveform } from "@/components/ui/live-waveform";
 import { currentUserQueryOptions } from "@/lib/auth/queries";
+import { useReplySpeech } from "@/lib/avatar/speech";
 import { EASE_OUT, ENTRANCE_SECONDS } from "@/lib/motion";
 import { cn } from "@/lib/utils";
+import { float32ToPcm16, resampleTo24k } from "@/lib/voice/heygen-avatar";
+import {
+  emitHeyGenPresence,
+  HEYGEN_AVATAR_ON,
+  type HeyGenPresencePhase,
+  type HeyGenPresenceState,
+  heyGenPresenceForExpandedCall,
+  isHeyGenPresenceState,
+  resetHeyGenPresence,
+} from "@/lib/voice/heygen-presence";
 import type { useVoiceCall } from "@/lib/voice/use-voice-call";
 import { queryClient } from "@/query-client";
+
+/**
+ * The character's state for a call. A failed call is `concerned`, never
+ * idle, and outranks a stale speaking/listening flag; interruption still
+ * wins its brief beat. Exported pure so the mapping is test-proven.
+ */
+export function voiceCallAvatarState(input: {
+  failed: boolean;
+  interrupted: boolean;
+  speaking: boolean;
+  taskRunning: boolean;
+  listening: boolean;
+  muted: boolean;
+}):
+  | "concerned"
+  | "interrupted"
+  | "speaking"
+  | "thinking"
+  | "listening"
+  | "idle" {
+  if (input.failed) return "concerned";
+  if (input.interrupted) return "interrupted";
+  if (input.speaking) return "speaking";
+  if (input.taskRunning) return "thinking";
+  if (input.listening && !input.muted) return "listening";
+  return "idle";
+}
+
+/**
+ * The live avatar's imperative handle (contract with
+ * heygen-live-avatar.tsx). The call's own output audio (English or
+ * Bengali, as spoken) is streamed to the avatar as PCM16 audio-in so
+ * its mouth follows the real voice; the avatar's own audio is muted
+ * so it never doubles the call. `speakText` (server TTS) stays for
+ * text-only surfaces, not this call.
+ */
+type HeyGenLiveAvatarHandle = {
+  speakText: (text: string) => unknown;
+  speakPcmChunk: (pcm: ArrayBuffer | Uint8Array) => boolean;
+  endSpeak: () => boolean;
+  interrupt: () => unknown;
+  setListening: (listening: boolean) => unknown;
+  start: () => unknown;
+  stop: () => unknown;
+};
 
 export function VoiceCallWidget({
   call,
@@ -42,18 +102,188 @@ export function VoiceCallWidget({
   const { state, session, minimized, setMinimized } = call;
   const { data: user } = useQuery(currentUserQueryOptions(), queryClient);
   const [failedImage, setFailedImage] = useState<string | null>(null);
-  const initials =
-    user?.name
-      ?.trim()
-      .split(/\s+/)
-      .slice(0, 2)
-      .map((part) => part[0]?.toUpperCase())
-      .join("") ||
-    user?.email.slice(0, 2).toUpperCase() ||
-    "?";
   const [captions, setCaptions] = useState(false);
   const reduceMotion = useReducedMotion();
+  // Real interruption: the Bot was speaking and the person started talking
+  // (session clears `speaking` and sets `listening` on user speech). The
+  // character reacts for a beat — mouth shuts, head pulls back — then listens.
+  const [interrupted, setInterrupted] = useState(false);
+  const wasSpeaking = useRef(false);
+  // HeyGen live avatar (flag-gated, expanded call only; minimized stays
+  // the character). With the flag off none of these effects emit, call
+  // the provider, or change what renders.
+  const heygenRef = useRef<HeyGenLiveAvatarHandle | null>(null);
+  // Barge-in tail suppression: the feed effect's cleanup runs before
+  // the interrupt effect in the same commit, so cleanup cannot rely
+  // on the interrupt having fired. It reads the latest call state
+  // (updated every render): listening while no longer speaking is
+  // the person talking over the avatar, and the pending tail must
+  // be dropped, not flushed after agent.interrupt. bargeInRef also
+  // guards any flush landing after the interrupt effect itself.
+  const bargeInRef = useRef(false);
+  const callStateRef = useRef({ listening: false, speaking: false });
+  callStateRef.current = {
+    listening: state.listening,
+    speaking: state.speaking,
+  };
+  // Real session phase/state as reported by the live component.
+  // Presence is live only when phase is live; idle/connecting/
+  // failed/stopped publish fallback, never a phantom live session.
+  const [heygenPhase, setHeygenPhase] = useState<HeyGenPresencePhase>("idle");
+  const [heygenReportedState, setHeygenReportedState] =
+    useState<HeyGenPresenceState>("idle");
   const visible = state.phase !== "idle";
+  const expanded = visible && !minimized;
+  const heygenLive = HEYGEN_AVATAR_ON && expanded;
+  const avatarState = voiceCallAvatarState({
+    failed: state.phase === "error",
+    interrupted,
+    speaking: state.speaking,
+    taskRunning,
+    listening: state.listening,
+    muted: state.muted,
+  });
+  useEffect(() => {
+    if (wasSpeaking.current && state.listening && !state.speaking) {
+      bargeInRef.current = true;
+      setInterrupted(true);
+      // The person started talking over the avatar: stop its speech now,
+      // not at the end of its sentence.
+      // No-op unless a session is live; never throws into the effect.
+      try {
+        if (heygenLive) void heygenRef.current?.interrupt();
+      } catch {
+        /* avatar not live: interruption is call-only */
+      }
+      const timer = setTimeout(() => setInterrupted(false), 950);
+      wasSpeaking.current = state.speaking;
+      return () => clearTimeout(timer);
+    }
+    wasSpeaking.current = state.speaking;
+  }, [heygenLive, state.listening, state.speaking]);
+  // Session start is the person's explicit tap on the component's
+  // "Start live avatar" button (a credit-spending act is never
+  // auto-started by expanding a call). Stop follows the expanded call:
+  // minimize/end/unmount stops it so a hidden session never keeps
+  // billing.
+  useEffect(() => {
+    if (!heygenLive) return;
+    return () => {
+      void heygenRef.current?.stop();
+    };
+  }, [heygenLive]);
+  // Listening pose follows the real call state (muted is not listening).
+  useEffect(() => {
+    if (!heygenLive) return;
+    // No-op unless a session is live; never throws into the effect.
+    try {
+      void heygenRef.current?.setListening(state.listening && !state.muted);
+    } catch {
+      /* avatar not live: listening pose is call-only */
+    }
+  }, [heygenLive, state.listening, state.muted]);
+  // Audio-in feed: stream the call's real output to the avatar while
+  // it speaks, 24 kHz PCM16 in ~0.25 s chunks, speak_end at utterance
+  // end. Capture is best-effort: any failure leaves the call untouched
+  // and the avatar in listening/idle, never a broken call.
+  const outputStream = state.output;
+  const callSpeaking = state.speaking;
+  useEffect(() => {
+    if (!heygenLive || !outputStream || !callSpeaking) return;
+    // A new utterance re-arms the feed after any earlier barge-in.
+    bargeInRef.current = false;
+    let context: AudioContext | null = null;
+    let processor: ScriptProcessorNode | null = null;
+    let pending: Float32Array[] = [];
+    let pendingSamples = 0;
+    const flushPending = () => {
+      if (bargeInRef.current) {
+        // Interrupted: drop the tail, never flush it after
+        // agent.interrupt.
+        pending = [];
+        pendingSamples = 0;
+        return;
+      }
+      if (!context || pendingSamples === 0) return;
+      const merged = new Float32Array(pendingSamples);
+      let offset = 0;
+      for (const part of pending) {
+        merged.set(part, offset);
+        offset += part.length;
+      }
+      pending = [];
+      pendingSamples = 0;
+      heygenRef.current?.speakPcmChunk(
+        float32ToPcm16(resampleTo24k(merged, context.sampleRate)),
+      );
+    };
+    try {
+      context = new AudioContext();
+      // Autoplay policy can leave a fresh context suspended, which
+      // would silently starve the avatar of audio-in.
+      void context.resume().catch(() => undefined);
+      const source = context.createMediaStreamSource(outputStream);
+      processor = context.createScriptProcessor(4096, 1, 1);
+      const rate = context.sampleRate;
+      processor.onaudioprocess = (event) => {
+        const channel = event.inputBuffer.getChannelData(0);
+        pending.push(new Float32Array(channel));
+        pendingSamples += channel.length;
+        if (pendingSamples >= rate / 4) flushPending();
+      };
+      source.connect(processor);
+      processor.connect(context.destination);
+    } catch {
+      // No capture in this browser: avatar stays visual-idle.
+    }
+    return () => {
+      // Flush the pending tail (<0.25 s) before speak_end so the
+      // last syllable reaches the avatar instead of being dropped.
+      // Barge-in exception: this cleanup runs before the interrupt
+      // effect, so read the latest call state directly. Listening
+      // while no longer speaking means the person talked over the
+      // avatar; suppress the flush so no tail lands after
+      // agent.interrupt. endSpeak still runs: after an interrupt
+      // the client suppresses its frame and only re-arms the feed.
+      const bargedIn =
+        bargeInRef.current ||
+        (callStateRef.current.listening && !callStateRef.current.speaking);
+      if (!bargedIn) flushPending();
+      heygenRef.current?.endSpeak();
+      processor?.disconnect();
+      void context?.close().catch(() => undefined);
+    };
+  }, [heygenLive, outputStream, callSpeaking]);
+  // Publish presence for the header character. Mode is live only
+  // while the component reports a real live session; idle,
+  // connecting, failed and stopped publish fallback. State merges
+  // the call-derived state (thinking from taskRunning, concerned on
+  // call failure) with the session report so neither overwrites
+  // the other with a stale value. Reset on minimize/end/unmount.
+  useEffect(() => {
+    if (!heygenLive) return;
+    return () => {
+      setHeygenPhase("idle");
+      setHeygenReportedState("idle");
+      resetHeyGenPresence();
+    };
+  }, [heygenLive]);
+  useEffect(() => {
+    if (!heygenLive) return;
+    emitHeyGenPresence(
+      heyGenPresenceForExpandedCall({
+        phase: heygenPhase,
+        callState: avatarState,
+        reportedState: heygenReportedState,
+      }),
+    );
+  }, [avatarState, heygenLive, heygenPhase, heygenReportedState]);
+  // Phoneme caller: the reply transcript is the only utterance text this
+  // realtime call exposes (no TTS duration/word marks), so the timeline is
+  // anchored at speaking-start with estimated duration and blended with
+  // the real output envelope. Labelled reply-transcript/estimated-duration
+  // on the avatar; envelope alone when no reply text has arrived.
+  const speech = useReplySpeech(state.reply, state.speaking);
   // No autofocus on hangup: opening a call must not steal focus (C-D7).
   if (!visible) return null;
   const connecting = state.phase === "connecting";
@@ -100,6 +330,7 @@ export function VoiceCallWidget({
             name={name}
             seed={avatarSeed}
             size={32}
+            state={avatarState}
           />
           <span className="min-w-0 flex-1 truncate text-sm">{name}</span>
           <Button
@@ -143,67 +374,103 @@ export function VoiceCallWidget({
         </div>
       ) : (
         <>
-          <div className="flex h-18 items-center gap-4 rounded-full bg-muted/60 px-4">
-            <div
-              title={name}
-              className={cn(
-                "flex size-[40px] shrink-0 items-center justify-center rounded-full ring-2 ring-transparent ring-offset-2 ring-offset-muted transition-shadow motion-reduce:transition-none",
-                state.speaking && "ring-primary/40",
-              )}
-            >
-              <AbstractAvatar
-                id={agentId}
-                name={name}
-                seed={avatarSeed}
-                size={40}
-              />
-            </div>
-            <div className="min-w-0 flex-1">
-              {connecting ? (
-                <IconLoader2 className="mx-auto size-4 text-muted-foreground motion-safe:animate-spin" />
-              ) : (
-                <LiveWaveform
-                  stream={
-                    state.speaking
-                      ? state.output
-                      : state.muted
-                        ? undefined
-                        : state.stream
+          {/* Expanded call: the transparent living character, large, lip-synced
+              to the real call output stream. No disc, ring or plate behind it. */}
+          <div className="flex flex-col items-center gap-1 px-4">
+            <div title={name}>
+              {HEYGEN_AVATAR_ON ? (
+                <HeyGenLiveAvatar
+                  muteRemoteAudio
+                  fallback={
+                    <AbstractAvatar
+                      audio={state.output ?? null}
+                      id={agentId}
+                      name={name}
+                      seed={avatarSeed}
+                      size={208}
+                      speech={speech}
+                      state={avatarState}
+                    />
                   }
-                  className="w-full text-muted-foreground"
-                  height={28}
-                />
-              )}
-            </div>
-            <div
-              title={state.muted ? "You · microphone muted" : "You"}
-              className={cn(
-                "relative flex size-[40px] shrink-0 items-center justify-center rounded-full bg-background ring-2 ring-transparent ring-offset-2 ring-offset-muted transition-shadow motion-reduce:transition-none",
-                state.listening && !state.muted && "ring-primary/40",
-              )}
-            >
-              {user?.image && user.image !== failedImage ? (
-                <img
-                  src={user.image}
-                  alt="You"
-                  className="size-full rounded-full object-cover"
-                  onError={() => setFailedImage(user.image ?? null)}
+                  onModeChange={(phase: HeyGenPresencePhase) => {
+                    setHeygenPhase(phase);
+                  }}
+                  onStateChange={(reported: unknown) => {
+                    // The session's own report refines presence; an
+                    // unrecognised report never corrupts the store.
+                    // Presence itself is emitted by the effect above,
+                    // merged with the call state, live only on a
+                    // real live phase.
+                    if (isHeyGenPresenceState(reported)) {
+                      setHeygenReportedState(reported);
+                    }
+                  }}
+                  ref={(handle: HeyGenLiveAvatarHandle | null) => {
+                    heygenRef.current = handle;
+                  }}
+                  size={208}
+                  state={avatarState}
                 />
               ) : (
-                <span
-                  role="img"
-                  aria-label={user?.name ? `${user.name} (you)` : "You"}
-                  className="text-sm font-medium text-foreground/70"
-                >
-                  {initials}
-                </span>
+                <AbstractAvatar
+                  audio={state.output ?? null}
+                  id={agentId}
+                  name={name}
+                  seed={avatarSeed}
+                  size={208}
+                  speech={speech}
+                  state={avatarState}
+                />
               )}
-              {state.muted && (
-                <span className="absolute -bottom-1 -right-1 rounded-full bg-card p-1">
-                  <IconMicrophoneOff className="size-2.5" />
-                  <span className="sr-only">Your microphone is muted</span>
-                </span>
-              )}
+              {/* Disclosure line: rendered by HeyGenLiveAvatar itself
+                  whenever the flag is on ("Live mode uses an AI stock
+                  avatar. It is not Taz and not a human."); not
+                  duplicated here. Presence carries disclosure:true. */}
+            </div>
+            <div className="flex h-9 w-full items-center gap-3">
+              <div className="min-w-0 flex-1">
+                {connecting ? (
+                  <IconLoader2 className="mx-auto size-4 text-muted-foreground motion-safe:animate-spin" />
+                ) : (
+                  <LiveWaveform
+                    stream={
+                      state.speaking
+                        ? state.output
+                        : state.muted
+                          ? undefined
+                          : state.stream
+                    }
+                    className="w-full text-muted-foreground"
+                    height={28}
+                  />
+                )}
+              </div>
+              <div
+                title={state.muted ? "You · microphone muted" : "You"}
+                className="relative flex size-[40px] shrink-0 items-center justify-center"
+              >
+                {user?.image && user.image !== failedImage ? (
+                  <img
+                    src={user.image}
+                    alt="You"
+                    className="size-full rounded-full object-cover"
+                    onError={() => setFailedImage(user.image ?? null)}
+                  />
+                ) : (
+                  <span
+                    role="img"
+                    aria-label={user?.name ? `${user.name} (you)` : "You"}
+                  >
+                    <PhotorealAvatar phaseMs={-1700} size={40} />
+                  </span>
+                )}
+                {state.muted && (
+                  <span className="absolute -bottom-1 -right-1 rounded-full bg-card p-1">
+                    <IconMicrophoneOff className="size-2.5" />
+                    <span className="sr-only">Your microphone is muted</span>
+                  </span>
+                )}
+              </div>
             </div>
           </div>
           <div className="mt-4 flex items-center justify-between gap-4 px-4">

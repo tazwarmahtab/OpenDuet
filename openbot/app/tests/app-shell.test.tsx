@@ -13,18 +13,17 @@ import { act, cleanup, render, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import type { ReactNode } from "react";
 import { Channel } from "@/components/app-sidebar/channel";
-import { LoyDock } from "@/components/shell/loy-dock";
 import {
   ARCHIVED_STORAGE_KEY,
   EVERYTHING_LINE,
   MANAGE_STORAGE_KEY,
-  MenuNav,
+  MenuSheet,
 } from "@/components/shell/menu-sheet";
+import { TabBar, tabForPath } from "@/components/shell/tab-bar";
 import { agentKeys } from "@/lib/agents/queries";
 import { authKeys } from "@/lib/auth/queries";
 import { deploymentKeys } from "@/lib/deployment/queries";
 import { type DuetChannel, duetChannelKeys } from "@/lib/duet-channels/queries";
-import { tabForPath } from "@/lib/loy-presence/dock-nav";
 import { Route as ActivityRoute } from "@/routes/_authed/_app/activity";
 import { Route as InboxRoute } from "@/routes/_authed/_app/inbox";
 import { Route as PageLinkRoute } from "@/routes/_authed/_app/pages.$pageId";
@@ -32,26 +31,10 @@ import { Route as PagesRoute } from "@/routes/_authed/_app/pages.index";
 import { settleReactWork } from "./settle-react-work";
 
 /**
- * The Loy glass dock (unit J): the bar at the foot of every shell screen (avatar, Chat, Tasks,
- * Make, Search, Voice), and its expanded panel, which opens on Everything, then the person's
- * channels, New channel and Archived, with every page OpenBot's sidebar listed under Manage and
- * Settings. The panel content is MenuNav, the old drawer's list unchanged in destinations.
+ * The film's shell: the tab bar at the foot of Chat, Tasks and Make, and the drawer that opens on
+ * Everything, then the person's channels, New channel and Archived, with every page OpenBot's
+ * sidebar listed under Manage and Settings.
  */
-
-/** The dock panel's navigation list, in the dialog surface the dock gives it. */
-function MenuSheet({
-  onNewChannel,
-}: {
-  onNewChannel?: () => void;
-  onOpenChange?: () => void;
-  open?: boolean;
-}) {
-  return (
-    <div role="dialog">
-      <MenuNav onNavigate={() => {}} onNewChannel={onNewChannel} />
-    </div>
-  );
-}
 
 beforeAll(() => GlobalRegistrator.register({ url: "http://localhost:3010" }));
 afterEach(cleanup);
@@ -148,10 +131,10 @@ test("the paths of the three tabs, and no tab for the pages the menu opens", () 
   expect(tabForPath("/channels/abc/more")).toBeNull();
 });
 
-test("the dock bar draws Chat, Tasks and Make, the current one marked, beside Search and Voice", async () => {
+test("the tab bar draws Chat, Tasks and Make, the current one marked", async () => {
   inbox = { requests: [], questions: [] };
   serving();
-  const view = draw(<LoyDock onNewChannel={() => {}} />, undefined, "/tasks");
+  const view = draw(<TabBar current="tasks" />, undefined, "/tasks");
   const nav = await view.findByRole("navigation", { name: "Main" });
   const links = within(nav).getAllByRole("link");
   expect(links.map((link) => link.textContent)).toEqual([
@@ -246,10 +229,10 @@ test("the redirects land where they say when a router follows them", async () =>
   }
 });
 
-test("on Make, the Make dock item is the one drawn current", async () => {
+test("on a page open over the grid, the Make tab is the one drawn current", async () => {
   inbox = { requests: [], questions: [] };
   serving();
-  const view = draw(<LoyDock onNewChannel={() => {}} />, undefined, "/make");
+  const view = draw(<TabBar current="make" />, undefined, "/make");
   const nav = await view.findByRole("navigation", { name: "Main" });
   expect(within(nav).getByRole("link", { current: "page" }).textContent).toBe(
     "Make",
@@ -274,7 +257,7 @@ test("the Tasks badge counts the approvals and questions waiting outside any tas
     ],
   };
   serving();
-  const view = draw(<LoyDock onNewChannel={() => {}} />);
+  const view = draw(<TabBar current="chat" />);
   expect(
     await view.findByRole("link", { name: "Tasks, 3 waiting" }),
   ).toBeTruthy();
@@ -313,41 +296,40 @@ test("the Tasks badge counts what Needs input lists: a task waiting on the perso
     questions: [],
   };
   serving();
-  const view = draw(<LoyDock onNewChannel={() => {}} />);
+  const view = draw(<TabBar current="chat" />);
   expect(
     await view.findByRole("link", { name: "Tasks, 2 waiting" }),
   ).toBeTruthy();
 });
 
-test("the current dock item sits on the tile, and the Tasks badge carries its count", async () => {
+test("the current tab sits on the one capsule, which slides between tabs, and the badge pops in with its count", async () => {
   inbox = { requests: [pending("a"), pending("b")], questions: [] };
   serving();
-  const view = draw(<LoyDock onNewChannel={() => {}} />, undefined, "/tasks");
+  const view = draw(<TabBar current="tasks" />, undefined, "/tasks");
   const tasksTab = await view.findByRole("link", { name: "Tasks, 2 waiting" });
-  expect(tasksTab.className).toContain("bg-duet-tile");
-  const badge = tasksTab.querySelector<HTMLElement>("[data-dock-badge]");
+  const nav = view.getByRole("navigation", { name: "Main" });
+  // One capsule, under the current tab only: it is moved, not drawn afresh in each tab.
+  const capsules = nav.querySelectorAll("[data-tab-capsule]");
+  expect(capsules).toHaveLength(1);
+  expect(tasksTab.contains(capsules[0] as Node)).toBe(true);
+  const badge = tasksTab.querySelector<HTMLElement>("[data-tab-badge]");
   expect(badge?.textContent).toBe("2");
-  // The avatar anchor carries the approval state from the same real inbox.
-  const avatar = view.getByRole("button", {
-    name: /navigation, waiting on you/,
-  });
-  expect(avatar.getAttribute("data-presence")).toBe("approval");
-  expect(avatar.querySelector("[data-dock-approval-badge]")?.textContent).toBe(
-    "2",
-  );
+  // Arriving, it starts small and clear of its place, and springs into it.
+  expect(badge?.style.opacity).toBe("0");
+  expect(badge?.style.transform).toContain("scale(0.5)");
 });
 
 test("with nothing waiting Tasks carries no badge", async () => {
   inbox = { requests: [], questions: [] };
   serving();
-  const view = draw(<LoyDock onNewChannel={() => {}} />);
+  const view = draw(<TabBar current="chat" />);
   await view.findByRole("navigation", { name: "Main" });
   await waitFor(() =>
     expect(view.getByRole("link", { name: "Tasks" })).toBeTruthy(),
   );
 });
 
-/** A channel as the panel lists it. */
+/** A channel as the drawer lists it. */
 const channel = (
   id: string,
   name: string,
@@ -390,7 +372,7 @@ const oldShow = channel(
 function seedMenu(
   role: "admin" | "user",
   localEvaluation: boolean,
-  // As the server lists them, newest activity first; the panel shows them in the order made.
+  // As the server lists them, newest activity first; the drawer shows them in the order made.
   channels: DuetChannel[] = [glazes, kiln, oldShow],
 ) {
   return (client: QueryClient) => {
@@ -443,7 +425,7 @@ function archivedToggle(dialog: HTMLElement) {
   return within(dialog).getByRole("button", { name: /^Archived/ });
 }
 
-test("the dock panel reads Everything, the channels, New channel, Archived folded, then Manage and Settings", async () => {
+test("the drawer reads Everything, Approvals, New task, Voice, the channels, New channel, Archived folded, then Manage and Settings", async () => {
   serving();
   const view = draw(
     <MenuSheet onNewChannel={() => {}} onOpenChange={() => {}} open />,
@@ -453,6 +435,9 @@ test("the dock panel reads Everything, the channels, New channel, Archived folde
   await within(dialog).findByRole("link", { name: /Kiln move/ });
   expect(menuRows(dialog)).toEqual([
     `Everything${EVERYTHING_LINE}`,
+    "Approvals",
+    "New task",
+    "Voice, not available here",
     `Kiln move${kiln.purpose}`,
     `Glazes${glazes.purpose}`,
     "New channel",
@@ -771,7 +756,7 @@ test("New channel stays in reach under a long list of channels: only the channel
   expect(scroller.contains(newChannel)).toBe(false);
 });
 
-test("with no channels yet the panel is Everything and New channel, and no Archived", async () => {
+test("with no channels yet the drawer is Everything, the actions and New channel, and no Archived", async () => {
   serving();
   const view = draw(
     <MenuSheet onNewChannel={() => {}} onOpenChange={() => {}} open />,
@@ -781,6 +766,9 @@ test("with no channels yet the panel is Everything and New channel, and no Archi
   await within(dialog).findByRole("button", { name: "New channel" });
   expect(menuRows(dialog)).toEqual([
     `Everything${EVERYTHING_LINE}`,
+    "Approvals",
+    "New task",
+    "Voice, not available here",
     "New channel",
     "Manage",
     "Settings",
@@ -817,8 +805,13 @@ test("the menu has one heading level", async () => {
   const dialog = await view.findByRole("dialog");
   await within(dialog).findByRole("link", { name: /Kiln move/ });
   const headings = within(dialog).getAllByRole("heading");
-  expect(headings.map((heading) => heading.tagName)).toEqual(["H2", "H2"]);
+  expect(headings.map((heading) => heading.tagName)).toEqual([
+    "H2",
+    "H2",
+    "H2",
+  ]);
   expect(headings.map((heading) => heading.textContent)).toEqual([
+    expect.any(String),
     "Archived",
     "Manage",
   ]);
@@ -906,4 +899,69 @@ test("Everything is marked current on Chat and on no other page", async () => {
       .getByRole("link", { name: /Everything/ })
       .getAttribute("aria-current"),
   ).toBeNull();
+});
+
+test("Approvals carries the pending count and lands on Tasks' Needs input group", async () => {
+  inbox = { requests: [pending("r1"), pending("r2")], questions: [] };
+  try {
+    serving();
+    const view = draw(
+      <MenuSheet onNewChannel={() => {}} onOpenChange={() => {}} open />,
+      seedMenu("admin", true),
+    );
+    const dialog = await view.findByRole("dialog");
+    const approvals = await within(dialog).findByRole("link", {
+      name: "Approvals, 2 pending",
+    });
+    expect(approvals.getAttribute("href")).toBe("/tasks#tasks-needs_input");
+    expect(
+      approvals.querySelector('[data-menu-badge="approvals"]')?.textContent,
+    ).toBe("2");
+  } finally {
+    inbox = { requests: [], questions: [] };
+  }
+});
+
+test("Voice is gated with its reason, and opens the widget when available", async () => {
+  serving();
+  const user = userEvent.setup({ document });
+  const gated = draw(
+    <MenuSheet onNewChannel={() => {}} onOpenChange={() => {}} open />,
+    seedMenu("admin", true),
+  );
+  const gatedDialog = await gated.findByRole("dialog");
+  const gatedVoice = await within(gatedDialog).findByRole("button", {
+    name: "Voice, not available here",
+  });
+  expect((gatedVoice as HTMLButtonElement).disabled).toBe(true);
+  cleanup();
+
+  let opened = 0;
+  const onOpen = () => {
+    opened += 1;
+  };
+  window.addEventListener("loy:open-voice", onOpen);
+  try {
+    const view = draw(
+      <MenuSheet onNewChannel={() => {}} onOpenChange={() => {}} open />,
+      (client) => {
+        seedMenu("admin", true)(client);
+        client.setQueryData(deploymentKeys.capabilities(), {
+          generativeUi: true,
+          selfHostBanner: true,
+          localEvaluation: true,
+          voice: true,
+        });
+      },
+    );
+    const dialog = await view.findByRole("dialog");
+    await user.click(
+      await within(dialog).findByRole("button", { name: "Voice" }),
+    );
+    expect(opened).toBe(1);
+    expect(window.sessionStorage.getItem("loy.pendingVoice")).toBe("1");
+  } finally {
+    window.removeEventListener("loy:open-voice", onOpen);
+    window.sessionStorage.clear();
+  }
 });

@@ -24,6 +24,7 @@ import {
   type ApprovalRequest,
   approvalInboxOptions,
 } from "@/lib/approvals";
+import { onAvatarReaction } from "@/lib/avatar-events";
 import { ongoingChannel } from "@/lib/channels/ongoing";
 import { channelListQueryOptions } from "@/lib/channels/queries";
 import { STEP_PHRASES, stepPhrase } from "@/lib/plugins/tool-name";
@@ -52,7 +53,24 @@ export type ChatPresence = {
   answers: number;
   /** Counts the actions the person allowed that finished while the app was open (`useFinishedForYou`). */
   finishes: number;
+  /** Counts real failures while the app was open: a turn that failed, an allowed action that
+   *  errored, a decision or task check that did not save. Each earns a brief `concerned`. */
+  failures: number;
 };
+
+/**
+ * The header character's state: the orb states Chat already reported, plus the reactions only
+ * real events earn (`happy`/`concerned`, see lib/avatar-events.ts) and `approval` while
+ * something waits on the person — beyond the menu, on the always-visible header.
+ */
+export type AvatarPresenceState =
+  | MicOrbState
+  | "happy"
+  | "concerned"
+  | "approval";
+
+/** How long the character holds `concerned` after a real failure before settling back. */
+export const CONCERN_MS = 3200;
 
 /** How long the orb holds "done": its glow springs up and settles away, and its nod plays out. */
 export const LANDING_MS = 2600;
@@ -64,6 +82,7 @@ const AT_REST: ChatPresence = {
   edits: 0,
   answers: 0,
   finishes: 0,
+  failures: 0,
 };
 
 const ReportContext = createContext<Dispatch<
@@ -95,6 +114,21 @@ export function ChatPresenceProvider({
 }) {
   const [presence, setPresence] = useState(AT_REST);
   const [step, setStep] = useState<string | null>(null);
+  // Real-event reactions from anywhere in the app (approval decisions saved
+  // or failed in lib/approvals, task checks, allowed actions finishing):
+  // counted here so the header holds each briefly, exactly as it holds a
+  // finish Chat reported itself. No event, no reaction.
+  useEffect(
+    () =>
+      onAvatarReaction((reaction) =>
+        setPresence((current) =>
+          reaction === "happy"
+            ? { ...current, finishes: current.finishes + 1 }
+            : { ...current, failures: current.failures + 1 },
+        ),
+      ),
+    [],
+  );
   return (
     <ReportContext.Provider value={setPresence}>
       <StepReportContext.Provider value={setStep}>
@@ -123,10 +157,19 @@ export function orbStateFor(
   presence: ChatPresence,
   landing: boolean,
   finishing = false,
-): MicOrbState {
-  if (finishing) return "finished";
+  concerned = false,
+  approvalWaiting = false,
+): AvatarPresenceState {
+  // A real failure outranks a celebration in the same beat; both outrank
+  // everything else and both are over in seconds. `happy` is only ever a
+  // finish somebody actually earned — never a resting or decorative state.
+  if (concerned) return "concerned";
+  if (finishing) return "happy";
+  if (presence.working && presence.chat) return "thinking";
+  // Something waiting on the person shows on the header, not only in the
+  // menu: it outranks typing and a landing, on any screen.
+  if (approvalWaiting) return "approval";
   if (!presence.chat) return "idle";
-  if (presence.working) return "thinking";
   if (presence.drafting) return "listening";
   return landing ? "done" : "idle";
 }
@@ -396,12 +439,17 @@ export function useReportChatPresence(
     if (working && !wasWorking.current) stopped.current = false;
     const answered =
       wasWorking.current && !working && !failed && !stopped.current;
+    // A turn that ended in failure (not a Stop) earns `concerned`: the
+    // character reacts to the real error instead of resting as if nothing
+    // happened. It does not land, and typing does not cut it short.
+    const broke = wasWorking.current && !working && failed && !stopped.current;
     wasWorking.current = working;
     report((presence) => ({
       ...presence,
       chat: true,
       working,
       answers: presence.answers + (answered ? 1 : 0),
+      failures: presence.failures + (broke ? 1 : 0),
     }));
   }, [report, working, failed]);
 
@@ -446,8 +494,9 @@ export function useReportChatPresence(
 }
 
 /**
- * Count one finish for the header's orb to play, from anywhere inside the shell: what
- * `FinishedForYou` reports each action the person allowed through. Outside the shell it does nothing.
+ * Count one finish for the header character to play `happy`, from anywhere inside the shell: what
+ * `FinishedForYou` reports each action the person allowed through, and a task check that saved.
+ * Outside the shell it does nothing. Only call it for a finish that really landed.
  */
 export function useReportFinish(): () => void {
   const report = useContext(ReportContext);
@@ -461,8 +510,31 @@ export function useReportFinish(): () => void {
   );
 }
 
-/** The header orb's state and keystrokes, from what Chat and `useReportFinish` last reported. */
-export function useChatOrb(): { state: MicOrbState; keystrokes: number } {
+/**
+ * Count one real failure for the header character to play `concerned`, from anywhere inside the
+ * shell. Outside the shell it does nothing.
+ */
+export function useReportConcern(): () => void {
+  const report = useContext(ReportContext);
+  return useCallback(
+    () =>
+      report?.((presence) => ({
+        ...presence,
+        failures: presence.failures + 1,
+      })),
+    [report],
+  );
+}
+
+/**
+ * The header character's state and keystrokes, from what Chat and the reaction reporters last
+ * reported. `approvalWaiting` is the real pending count from the approvals inbox, read by the
+ * header (the same query the menu and tab bar poll), so approval shows beyond the menu.
+ */
+export function useChatOrb(approvalWaiting = false): {
+  state: AvatarPresenceState;
+  keystrokes: number;
+} {
   const reported = useContext(PresenceContext);
   // Work the server is doing in Chat thinks too, as a turn this screen started does.
   const serverWork = useUnownedServerWork(
@@ -493,11 +565,23 @@ export function useChatOrb(): { state: MicOrbState; keystrokes: number } {
     const timer = setTimeout(() => setFinished(presence.finishes), FINISH_MS);
     return () => clearTimeout(timer);
   }, [presence.finishes, finished]);
+  // The failure whose `concerned` has played, held the same way.
+  const [concernedSeen, setConcernedSeen] = useState(presence.failures);
+  useEffect(() => {
+    if (presence.failures === concernedSeen) return;
+    const timer = setTimeout(
+      () => setConcernedSeen(presence.failures),
+      CONCERN_MS,
+    );
+    return () => clearTimeout(timer);
+  }, [presence.failures, concernedSeen]);
   return {
     state: orbStateFor(
       presence,
       presence.answers !== landed,
       presence.finishes !== finished,
+      presence.failures !== concernedSeen,
+      approvalWaiting,
     ),
     keystrokes: presence.edits,
   };

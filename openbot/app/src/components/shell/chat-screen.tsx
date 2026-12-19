@@ -361,7 +361,7 @@ export function ScreenNotice({
   alert?: boolean;
 }) {
   return (
-    <div className="flex flex-1 items-center justify-center px-6 pt-6 text-center">
+    <div className="flex flex-1 items-center justify-center px-6 pt-[calc(100px+env(safe-area-inset-top))] text-center">
       <p
         className={
           alert ? "type-sub text-duet-red" : "type-sub text-duet-ink-2"

@@ -3,6 +3,10 @@ import {
   type QueryClient,
   queryOptions,
 } from "@tanstack/react-query";
+import {
+  emitAvatarReaction,
+  reactionForApprovalDecision,
+} from "@/lib/avatar-events";
 import { client } from "@/lib/client";
 import { taskKeys } from "@/lib/tasks/queries";
 export type ApprovalDecision =
@@ -258,6 +262,11 @@ export const decideApprovalMutationOptions = (queryClient: QueryClient) =>
     mutationFn: ({ id, choice }: { id: string; choice: ApprovalDecision }) =>
       decideApproval(id, choice),
     onSuccess: async (_response, { id, choice }) => {
+      // The decision really saved: allowing earns the character's `happy`
+      // (refusing is neutral). Emitted here so every surface that decides —
+      // inline card, Tasks, waiting list — reacts the same way.
+      const reaction = reactionForApprovalDecision(choice);
+      if (reaction) emitAvatarReaction(reaction);
       // The saved decision is already known. Update it before the inbox refetch so the activity
       // pill stops describing a refused action while the continuation is still settling.
       queryClient.setQueryData<ApprovalInboxData>(
@@ -281,6 +290,8 @@ export const decideApprovalMutationOptions = (queryClient: QueryClient) =>
       );
       await settleAnswer(queryClient)();
     },
+    // A decision that did not save is a real failure: `concerned`, not idle.
+    onError: () => emitAvatarReaction("concerned"),
   });
 /** Answer a question a Bot asked mid-run; the run resumes with the answer. */
 export const answerPersonQuestionMutationOptions = (queryClient: QueryClient) =>

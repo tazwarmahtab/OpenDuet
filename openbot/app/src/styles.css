@@ -717,3 +717,7 @@ body {
   white-space: nowrap;
   text-overflow: ellipsis;
 }
+
+
+/* The living character avatar (components/agents/living-avatar.tsx) needs no
+   CSS: it is a transparent canvas cutout, no disc/ring/plate classes. */

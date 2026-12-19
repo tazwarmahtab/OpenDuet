@@ -110,20 +110,21 @@ function serving() {
   }) as unknown as typeof fetch;
 }
 
-function draw() {
+function draw(entry = "/tasks") {
   queryClient.setQueryData(agentKeys.list(false), [
     { id: "openduet", name: "OpenDuet" },
     { id: "scout", name: "Scout" },
   ]);
   const router = createRouter({
     routeTree: createRootRoute({ component: TasksScreen }),
-    history: createMemoryHistory({ initialEntries: ["/tasks"] }),
+    history: createMemoryHistory({ initialEntries: [entry] }),
   });
-  return render(
+  const view = render(
     <QueryClientProvider client={queryClient}>
       <RouterProvider router={router as never} />
     </QueryClientProvider>,
   );
+  return Object.assign(view, { router });
 }
 
 /** Nothing waiting, nothing suggested, research on, nothing under way: the quiet screen. */
@@ -269,7 +270,7 @@ const taskTitles = (group: HTMLElement) =>
 
 // ---------- the switch ----------
 
-test("Tasks opens on Active, with Up next beside it, sort and search on the right, and the +", async () => {
+test("Tasks opens on Active, with Up next beside it and sort, search and the + beside it", async () => {
   quiet();
   serving();
   const view = draw();
@@ -280,8 +281,11 @@ test("Tasks opens on Active, with Up next beside it, sort and search on the righ
   expect(upNext?.textContent).toBe("Up next");
   expect(upNext?.getAttribute("aria-selected")).toBe("false");
   expect(view.getByRole("button", { name: "Sort: newest first" })).toBeTruthy();
+  // Search and the + are this screen's own again (restored with the original
+  // navigation); the field itself opens on the search button.
   expect(view.getByRole("button", { name: "Search tasks" })).toBeTruthy();
-  expect(view.getByRole("button", { name: "Add a task" })).toBeTruthy();
+  expect(view.queryByRole("searchbox")).toBeNull();
+  expect(await view.findByRole("button", { name: "Add a task" })).toBeTruthy();
   expect(await view.findByText("Nothing active right now.")).toBeTruthy();
 });
 
@@ -302,6 +306,36 @@ test("the list last shown is remembered in this browser", async () => {
 
   fireEvent.click(again.getByRole("tab", { name: "Active" }));
   expect(window.localStorage.getItem(TASKS_VIEW_STORAGE_KEY)).toBe("active");
+});
+
+test("Approvals anchor forces Active even when Up next was persisted", async () => {
+  quiet();
+  suggestions = [suggestion({ id: "s-1" })];
+  tasks = [
+    task({
+      id: "needs",
+      status: "needs_input",
+      title: "Approve the glaze order",
+    }),
+  ];
+  serving();
+  window.localStorage.setItem(TASKS_VIEW_STORAGE_KEY, "up_next");
+  const view = draw("/tasks#tasks-needs_input");
+  const active = await view.findByRole("tab", { name: "Active" });
+  expect(active.getAttribute("aria-selected")).toBe("true");
+  expect(
+    view.getByRole("tab", { name: "Up next" }).getAttribute("aria-selected"),
+  ).toBe("false");
+  // The Needs input group the anchor names is actually on screen.
+  const group = await view.findByRole("region", { name: "Needs input" });
+  expect(group.id).toBe("tasks-needs_input");
+  expect(within(group).getByText("Approve the glaze order")).toBeTruthy();
+  // Forcing Active does not rewrite the persisted preference.
+  expect(window.localStorage.getItem(TASKS_VIEW_STORAGE_KEY)).toBe("up_next");
+  // Choosing Up next clears the anchor, so Approvals can force again later.
+  fireEvent.click(view.getByRole("tab", { name: "Up next" }));
+  expect(await view.findByText("Reply to Rosa about the glaze")).toBeTruthy();
+  await waitFor(() => expect(view.router.state.location.hash).toBe(""));
 });
 
 // ---------- Active ----------
@@ -909,33 +943,6 @@ test("a task whose conversation is running a turn reads Working, even before the
   ).toBe("Working · Just started");
 });
 
-test("search narrows Active by title", async () => {
-  quiet();
-  tasks = [
-    task({ id: "rosa", title: "Reply to Rosa", status: "working" }),
-    task({
-      id: "sam",
-      title: "Answer Sam about Friday",
-      status: "ready_for_review",
-    }),
-  ];
-  serving();
-  const view = draw();
-  await view.findByRole("region", { name: "Working" });
-  fireEvent.click(view.getByRole("button", { name: "Search tasks" }));
-  const field = view.getByRole("searchbox", { name: "Search tasks" });
-  const user = userEvent.setup({ document: view.container.ownerDocument });
-  await user.type(field, "sam");
-  expect(regionNames(view)).toEqual(["Ready for review"]);
-  await user.clear(field);
-  await user.type(field, "nobody");
-  expect(regionNames(view)).toEqual([]);
-  expect(view.getByText("Nothing matches “nobody”.")).toBeTruthy();
-  fireEvent.click(view.getByRole("button", { name: "Close search" }));
-  expect(view.queryByRole("searchbox")).toBeNull();
-  expect(regionNames(view)).toEqual(["Ready for review", "Working"]);
-});
-
 // ---------- Up next ----------
 
 /** Draws Tasks with Up next showing. */
@@ -1359,6 +1366,33 @@ test("Coming up lists lined-up work under Up next, with Cancel", async () => {
   );
 });
 
+test("search narrows Active by title", async () => {
+  quiet();
+  tasks = [
+    task({ id: "rosa", title: "Reply to Rosa", status: "working" }),
+    task({
+      id: "sam",
+      title: "Answer Sam about Friday",
+      status: "ready_for_review",
+    }),
+  ];
+  serving();
+  const view = draw();
+  await view.findByRole("region", { name: "Working" });
+  fireEvent.click(view.getByRole("button", { name: "Search tasks" }));
+  const field = view.getByRole("searchbox", { name: "Search tasks" });
+  const user = userEvent.setup({ document: view.container.ownerDocument });
+  await user.type(field, "sam");
+  expect(regionNames(view)).toEqual(["Ready for review"]);
+  await user.clear(field);
+  await user.type(field, "nobody");
+  expect(regionNames(view)).toEqual([]);
+  expect(view.getByText("Nothing matches “nobody”.")).toBeTruthy();
+  fireEvent.click(view.getByRole("button", { name: "Close search" }));
+  expect(view.queryByRole("searchbox")).toBeNull();
+  expect(regionNames(view)).toEqual(["Ready for review", "Working"]);
+});
+
 test("search narrows Up next by title", async () => {
   quiet();
   suggestions = [
@@ -1377,8 +1411,6 @@ test("search narrows Up next by title", async () => {
   expect(view.queryByText("Pay the booth balance")).toBeNull();
   expect(view.getByText("Reply to Rosa about the glaze")).toBeTruthy();
 });
-
-// ---------- the + ----------
 
 test("+ asks what OpenDuet should do, and Start now starts it as a task and shows Active", async () => {
   quiet();
@@ -1441,3 +1473,9 @@ test("+ Save for Up next saves it as an asked card and shows Up next", async () 
   ).toBe("true");
   expect(sent.some((call) => call.path === "/api/openduet/tasks")).toBe(false);
 });
+
+// ---------- New task also lives in the menu drawer ----------
+// The drawer action landing on ?new=true is covered in tests/app-shell.test.tsx;
+// the sheet opening over Tasks is screenshot evidence (ui-audit/M shot 14),
+// because Base UI dialog tests fail in this DOM environment (sheet-presence
+// suite included, pre-existing).

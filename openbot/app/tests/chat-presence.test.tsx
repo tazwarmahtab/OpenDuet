@@ -22,13 +22,14 @@ import { FINISH_MS } from "@/components/duet/mic-orb";
 import {
   type ChatPresence,
   ChatPresenceProvider,
+  CONCERN_MS,
   LANDING_MS,
   orbStateFor,
   useChatOrb,
   useReportChatPresence,
   useReportFinish,
 } from "@/components/shell/chat-presence";
-import { LoyDock } from "@/components/shell/loy-dock";
+import { ShellHeader } from "@/components/shell/header";
 import { authKeys } from "@/lib/auth/queries";
 import { settleReactWork } from "./settle-react-work";
 
@@ -54,6 +55,7 @@ const AT_REST: ChatPresence = {
   edits: 0,
   answers: 0,
   finishes: 0,
+  failures: 0,
 };
 const on = (presence: Partial<ChatPresence>) => ({ ...AT_REST, ...presence });
 
@@ -87,10 +89,39 @@ describe("the orb's state for what Chat is doing", () => {
     expect(orbStateFor(away, true)).toBe("idle");
   });
 
-  test("plays a finish over anything, on any screen", () => {
-    expect(orbStateFor(on({ working: true }), false, true)).toBe("finished");
-    expect(orbStateFor(on({ drafting: true }), true, true)).toBe("finished");
-    expect(orbStateFor(on({ chat: false }), false, true)).toBe("finished");
+  test("plays a real finish as happy over anything, on any screen", () => {
+    expect(orbStateFor(on({ working: true }), false, true)).toBe("happy");
+    expect(orbStateFor(on({ drafting: true }), true, true)).toBe("happy");
+    expect(orbStateFor(on({ chat: false }), false, true)).toBe("happy");
+  });
+
+  test("never happy or concerned without a real finish/failure event", () => {
+    for (const presence of [
+      AT_REST,
+      on({ working: true }),
+      on({ drafting: true }),
+      on({ chat: false }),
+      on({ chat: false, working: true, drafting: true }),
+    ])
+      for (const landing of [false, true])
+        for (const approval of [false, true]) {
+          const state = orbStateFor(presence, landing, false, false, approval);
+          expect(state).not.toBe("happy");
+          expect(state).not.toBe("concerned");
+        }
+  });
+
+  test("concerned outranks happy; approval shows beyond Chat, under thinking", () => {
+    expect(orbStateFor(AT_REST, false, true, true)).toBe("concerned");
+    expect(orbStateFor(on({ chat: false }), false, false, false, true)).toBe(
+      "approval",
+    );
+    expect(orbStateFor(on({ drafting: true }), true, false, false, true)).toBe(
+      "approval",
+    );
+    expect(orbStateFor(on({ working: true }), false, false, false, true)).toBe(
+      "thinking",
+    );
   });
 });
 
@@ -164,9 +195,12 @@ describe("Chat reporting to the header", () => {
     expect(orbOf(view)).toBe("idle");
   });
 
-  test("a turn that failed does not land", () => {
+  test("a turn that failed does not land; it earns concerned, then rests", () => {
+    jest.useFakeTimers();
     const view = render(<Harness turn={{ working: true }} />);
     view.rerender(<Harness turn={{ working: false, failed: true }} />);
+    expect(orbOf(view)).toBe("concerned");
+    act(() => jest.advanceTimersByTime(CONCERN_MS));
     expect(orbOf(view)).toBe("idle");
   });
 
@@ -290,10 +324,10 @@ describe("Chat's conversation reporting its turn", () => {
     expect(orbOf(view)).toBe("idle");
   });
 
-  test("a turn that ended in a failure does not land", () => {
+  test("a turn that ended in a failure does not land; it earns concerned", () => {
     const view = render(<Chat busy />);
     view.rerender(<Chat stopped="The Bot stopped responding." />);
-    expect(orbOf(view)).toBe("idle");
+    expect(orbOf(view)).toBe("concerned");
   });
 
   test("a conversation outside Chat leaves the orb resting", () => {
@@ -325,9 +359,9 @@ describe("a finish reported to the header", () => {
     expect(orbOf(view)).toBe("thinking");
 
     act(() => finish());
-    expect(orbOf(view)).toBe("finished");
+    expect(orbOf(view)).toBe("happy");
     act(() => jest.advanceTimersByTime(FINISH_MS - 1));
-    expect(orbOf(view)).toBe("finished");
+    expect(orbOf(view)).toBe("happy");
     act(() => jest.advanceTimersByTime(1));
     expect(orbOf(view)).toBe("thinking");
   });
@@ -347,7 +381,7 @@ describe("a finish reported to the header", () => {
     );
     expect(orbOf(view)).toBe("idle");
     act(() => finish());
-    expect(orbOf(view)).toBe("finished");
+    expect(orbOf(view)).toBe("happy");
     act(() => jest.advanceTimersByTime(FINISH_MS));
     expect(orbOf(view)).toBe("idle");
   });
@@ -403,7 +437,7 @@ test("the composer reports what is typed, and the empty box a send leaves", asyn
   expect(seen.at(-1)).toBe("");
 });
 
-test("the dock avatar ring is the one Chat reports to", async () => {
+test("the header's avatar is the one Chat reports to", async () => {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false, staleTime: Infinity } },
   });
@@ -418,7 +452,7 @@ test("the dock avatar ring is the one Chat reports to", async () => {
     routeTree: createRootRoute({
       component: () => (
         <ChatPresenceProvider>
-          <LoyDock onNewChannel={() => {}} />
+          <ShellHeader floating menuOpen={false} onMenu={() => {}} />
           <Reporter turn={{ working: true }} />
         </ChatPresenceProvider>
       ),
@@ -430,8 +464,10 @@ test("the dock avatar ring is the one Chat reports to", async () => {
       <RouterProvider router={router as never} />
     </QueryClientProvider>,
   );
-  const avatar = await view.findByRole("button", {
-    name: /navigation, thinking/,
-  });
-  expect(avatar.getAttribute("data-presence")).toBe("thinking");
+  const link = await view.findByRole("link", { name: /chat$/ });
+  expect(
+    link
+      .querySelector("[data-avatar-state]")
+      ?.getAttribute("data-avatar-state"),
+  ).toBe("thinking");
 });

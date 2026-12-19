@@ -588,7 +588,7 @@ export function ConversationView({
             {...(inShell
               ? {
                   contentClassName:
-                    "max-w-none gap-[14px] px-4 pt-[max(env(safe-area-inset-top),20px)] pb-[calc(var(--duet-dock,0px)+24px)]",
+                    "max-w-none gap-[14px] px-4 pt-[calc(100px+env(safe-area-inset-top))] pb-[calc(var(--duet-dock,0px)+24px)]",
                 }
               : {})}
             folded={folded}

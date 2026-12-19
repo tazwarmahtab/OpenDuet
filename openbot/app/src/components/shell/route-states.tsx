@@ -1,4 +1,5 @@
 import { Link, useRouter } from "@tanstack/react-router";
+import { DuetIcon } from "@/components/duet/icons";
 import { Skeleton } from "@/components/ui/skeleton";
 import { appConfig } from "@/lib/generated/application-config";
 import { cn } from "@/lib/utils";
@@ -53,6 +54,57 @@ export function LoadingState({
           key={index}
         />
       ))}
+    </div>
+  );
+}
+
+/**
+ * A calm inline load failure: cream card, black disc,
+ * ink text, one wired retry. Replaces raw red "Couldn't load… Reload the
+ * page." lines. The message stays specific; the retry is the action.
+ */
+export function InlineError({
+  message,
+  onRetry,
+  retrying = false,
+  className,
+}: {
+  message: string;
+  onRetry: () => void;
+  retrying?: boolean;
+  className?: string;
+}) {
+  return (
+    <div
+      className={cn(
+        "flex items-center gap-3 rounded-[20px] bg-[#fbeedd] px-3.5 py-3 shadow-[inset_0_0_0_1px_rgb(224_123_36/35%)] dark:bg-[#33200c]",
+        className,
+      )}
+      data-inline-error=""
+      role="alert"
+    >
+      <span
+        aria-hidden
+        className="grid size-9 shrink-0 place-items-center rounded-full bg-[#111114] text-[#f5b53f]"
+      >
+        <DuetIcon name="alert" size={18} stroke={2} />
+      </span>
+      <span className="min-w-0 flex-1">
+        <span className="type-sub block font-semibold text-duet-ink">
+          {message}
+        </span>
+        <span className="type-caption block text-duet-ink-2">
+          Everything else here still works.
+        </span>
+      </span>
+      <button
+        className="min-h-11 shrink-0 rounded-full bg-[#111114] px-4 text-[14px] font-semibold text-[#f3ead8] transition-transform focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-[#c2610f] active:scale-95 disabled:opacity-50 motion-reduce:transition-none"
+        disabled={retrying}
+        onClick={onRetry}
+        type="button"
+      >
+        {retrying ? "Retrying…" : "Try again"}
+      </button>
     </div>
   );
 }

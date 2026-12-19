@@ -1,7 +1,8 @@
 import { useQuery } from "@tanstack/react-query";
-import { type ReactNode, useRef, useState } from "react";
+import { useNavigate, useRouterState } from "@tanstack/react-router";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { DuetIcon, type DuetIconName } from "@/components/duet/icons";
-import { LoadingState } from "@/components/shell/route-states";
+import { InlineError, LoadingState } from "@/components/shell/route-states";
 import { primaryBot } from "@/lib/agents/primary-bot";
 import { agentListQueryOptions } from "@/lib/agents/queries";
 import type { SortOrder } from "@/lib/tasks/groups";
@@ -40,20 +41,54 @@ function rememberView(view: TasksView): void {
  * The Tasks tab, as two lists under one switch. Active holds what is under way and what needs the
  * person, grouped by what each thing needs. Up next holds what nobody has started: OpenDuet's
  * suggestions and the tasks the person asked to add. The switch stays at the top while the list
- * scrolls, with sort and search beside it, and the + at the foot adds a task.
+ * scrolls, with sort and search beside it, and the + at the foot adds a task. (Search and the +
+ * were removed in the dock era, when that surface carried them; restored with the original
+ * navigation in unit P. New task also lives in the menu drawer.)
  */
-export function TasksScreen() {
+export function TasksScreen({
+  adding = false,
+  onAddingChange,
+}: {
+  /** The menu drawer's New task landed here (`?new=true`): open the sheet. */
+  adding?: boolean;
+  onAddingChange?: (open: boolean) => void;
+} = {}) {
   const agents = useQuery(agentListQueryOptions());
   const bot = primaryBot(agents.data);
+  const hash = useRouterState({ select: (state) => state.location.hash });
+  const navigate = useNavigate();
   const [view, setView] = useState<TasksView>(rememberedView);
   const [order, setOrder] = useState<SortOrder>("newest");
   const [searching, setSearching] = useState(false);
   const [query, setQuery] = useState("");
-  const [adding, setAdding] = useState(false);
+  const [addingLocal, setAddingLocal] = useState(false);
+  const sheetOpen = adding || addingLocal;
+  const setSheetOpen = (open: boolean) => {
+    setAddingLocal(open);
+    onAddingChange?.(open);
+  };
+  // Approvals lands on #tasks-needs_input, a group that only exists in
+  // Active. The anchor forces Active for as long as it is in the URL,
+  // whatever view was persisted; the persisted preference itself is left
+  // untouched, and choosing Up next clears the anchor (below) so a later
+  // Approvals tap forces Active again instead of doing nothing.
+  const needsInputAnchor = hash === "tasks-needs_input";
+  const shownView: TasksView = needsInputAnchor ? "active" : view;
   const show = (next: TasksView) => {
     setView(next);
     rememberView(next);
+    if (next === "up_next" && needsInputAnchor) {
+      void navigate({ hash: "", replace: true });
+    }
   };
+  // The group renders after Bots load, past the browser's own hash jump.
+  const agentsPending = agents.isPending;
+  useEffect(() => {
+    if (!needsInputAnchor || agentsPending) return;
+    document
+      .getElementById("tasks-needs_input")
+      ?.scrollIntoView({ block: "start" });
+  }, [needsInputAnchor, agentsPending]);
   // Nothing while the Bots load: both lists name one, and a placeholder here is a flicker.
   if (agents.isPending) return <LoadingState label="Loading" rows={2} />;
   return (
@@ -69,7 +104,7 @@ export function TasksScreen() {
           <button
             aria-label="Add a task"
             className="absolute right-[16px] bottom-[calc(var(--duet-tab-space,0px)+14px)] z-20 grid size-[56px] place-items-center rounded-full bg-duet-black text-duet-on-black shadow-duet-raised transition-[filter,transform] hover:brightness-125 focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-duet-violet/40 active:scale-95"
-            onClick={() => setAdding(true)}
+            onClick={() => setAddingLocal(true)}
             type="button"
           >
             <DuetIcon name="plus" size={26} stroke={2.4} />
@@ -91,19 +126,22 @@ export function TasksScreen() {
         order={order}
         query={query}
         searching={searching}
-        view={view}
+        view={shownView}
       />
       {agents.data ? null : (
-        <p className="type-sub mb-3 px-1 text-duet-red" role="alert">
-          Couldn't load your Bots. Reload the page.
-        </p>
+        <InlineError
+          className="mb-3"
+          message="Couldn't load your Bots."
+          onRetry={() => void agents.refetch()}
+          retrying={agents.isFetching}
+        />
       )}
       <div
-        aria-labelledby={`tasks-tab-${view}`}
+        aria-labelledby={`tasks-tab-${shownView}`}
         id="tasks-panel"
         role="tabpanel"
       >
-        {view === "active" ? (
+        {shownView === "active" ? (
           <ActiveView
             agents={agents.data}
             bot={bot}
@@ -124,14 +162,14 @@ export function TasksScreen() {
        * list already ends with, and a little air. Pixels, as the button is.
        */}
       {bot ? <div aria-hidden className="h-[64px]" /> : null}
-      {adding && bot ? (
+      {sheetOpen && bot ? (
         <NewTaskSheet
           bot={bot}
           onAdded={(where) => {
-            setAdding(false);
+            setSheetOpen(false);
             show(where);
           }}
-          onClose={() => setAdding(false)}
+          onClose={() => setSheetOpen(false)}
         />
       ) : null}
     </ScreenScroll>
@@ -140,9 +178,9 @@ export function TasksScreen() {
 
 /**
  * Active and Up next as two large words, the one showing in ink and the other grey, with sort and
- * search on the right. It sticks at the top of the screen while the list scrolls (navigation is
- * the Loy dock at the foot now, unit J, so nothing floats over it).
- * Search opens a field under it that narrows both lists by title.
+ * search on the right. It sticks under the header while the list scrolls: 80px from the top of the
+ * screen, just under the discs, which is -20px here, since a sticky box is held inside the list's
+ * top padding. Search opens a field under it that narrows both lists by title.
  *
  * IT WRAPS RATHER THAN RUNS OFF THE SCREEN. The two words are display size and follow the person's
  * text size; at 200% they are wider than a phone, and the row used to keep them on one line and push
@@ -176,8 +214,7 @@ function TasksSwitch({
   return (
     <div
       className={cn(
-        "sticky top-0 z-30 -mx-4 mb-3 bg-duet-surface px-5 pt-1 pb-2",
-        // Solid up to the header's discs, and a short fade under it, so rows don't show through.
+        "sticky top-[-20px] z-30 -mx-4 mb-3 bg-duet-surface px-5 pt-1 pb-2",
         "before:pointer-events-none before:absolute before:inset-x-0 before:bottom-full before:h-[14px] before:bg-duet-surface before:content-['']",
         "after:pointer-events-none after:absolute after:inset-x-0 after:top-full after:h-4 after:bg-[linear-gradient(var(--duet-surface),transparent)] after:content-['']",
       )}

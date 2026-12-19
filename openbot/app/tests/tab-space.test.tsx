@@ -2,12 +2,13 @@ import { afterAll, afterEach, beforeAll, expect, test } from "bun:test";
 import { GlobalRegistrator } from "@happy-dom/global-registrator";
 import { act, cleanup, render } from "@testing-library/react";
 import { useRef } from "react";
-import { useDockSpace } from "@/components/shell/app-shell";
+import { useTabSpace } from "@/components/shell/app-shell";
 import { settleReactWork } from "./settle-react-work";
 
 /**
- * The space kept for the Loy dock is the dock bar's real footprint (height plus its distance from
- * the foot of the screen), so at a large text size the dock does not cover Chat's composer.
+ * The space kept for the tab bar is what it covers at the foot of the column (its height, its
+ * 22px gap and any safe-area lift under it), so at a large text size the bar does not cover
+ * Chat's composer. At a 32px root the bar is 128px tall, not 64.
  */
 
 beforeAll(() => GlobalRegistrator.register({ url: "http://localhost/" }));
@@ -18,33 +19,36 @@ afterAll(async () => {
 });
 
 let barHeight = 64;
+let safeAreaLift = 0;
 let resized: (() => void) | null = null;
 
 function Column() {
   const column = useRef<HTMLDivElement>(null);
-  useDockSpace(column);
+  useTabSpace(column);
   return (
-    <div ref={column}>
-      <div data-loy-dock-root="">
-        <nav
-          aria-label="Main"
-          data-loy-dock-bar=""
-          ref={(nav) => {
-            if (nav)
-              nav.getBoundingClientRect = () =>
-                ({
-                  height: barHeight,
-                  // The bar sits 12px (plus any safe-area inset) off the foot.
-                  top: window.innerHeight - barHeight - 12,
-                }) as DOMRect;
-          }}
-        />
-      </div>
+    <div
+      ref={(host) => {
+        column.current = host;
+        if (host)
+          host.getBoundingClientRect = () => ({ bottom: 800 }) as DOMRect;
+      }}
+    >
+      <nav
+        aria-label="Main"
+        ref={(nav) => {
+          if (nav)
+            nav.getBoundingClientRect = () =>
+              ({
+                height: barHeight,
+                top: 800 - barHeight - 22 - safeAreaLift,
+              }) as DOMRect;
+        }}
+      />
     </div>
   );
 }
 
-test("the inset is the dock bar's footprint, and follows it as text grows", () => {
+test("the inset is the bar's height plus its gap and safe-area lift, and follows it as text grows", () => {
   const original = globalThis.ResizeObserver;
   globalThis.ResizeObserver = class {
     constructor(callback: () => void) {
@@ -55,13 +59,18 @@ test("the inset is the dock bar's footprint, and follows it as text grows", () =
   } as unknown as typeof ResizeObserver;
   try {
     barHeight = 64;
+    safeAreaLift = 0;
     const view = render(<Column />);
     const host = view.container.firstElementChild as HTMLElement;
-    expect(host.style.getPropertyValue("--duet-tab-space")).toBe("76px");
+    expect(host.style.getPropertyValue("--duet-tab-space")).toBe("86px");
     // The person's text size doubles: the bar is 128px tall.
     barHeight = 128;
     act(() => resized?.());
-    expect(host.style.getPropertyValue("--duet-tab-space")).toBe("140px");
+    expect(host.style.getPropertyValue("--duet-tab-space")).toBe("150px");
+    // A PWA safe-area lift under the bar is covered too.
+    safeAreaLift = 34;
+    act(() => resized?.());
+    expect(host.style.getPropertyValue("--duet-tab-space")).toBe("184px");
   } finally {
     globalThis.ResizeObserver = original;
   }

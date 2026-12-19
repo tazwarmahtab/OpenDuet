@@ -1,13 +1,13 @@
 /**
- * Bridge between the Loy dock and the existing voice call widget (unit J).
+ * Bridge between the menu drawer and the existing voice call widget (unit J).
  *
  * The widget lives inside a channel conversation (`channel-chat.tsx`), so the
- * dock cannot call it directly from every screen. Instead:
+ * menu cannot call it directly from every screen. Instead:
  * - `requestVoiceOpen()` records a pending request (survives the navigation
  *   to Chat) and fires an event for a widget already on screen.
  * - The conversation consumes the pending request on mount and listens for
  *   the event, opening the real widget either way. It also publishes its
- *   real voice state back so the dock ring can show listening/speaking/alert.
+ *   real voice state back so any surface that shows it can show listening/speaking/alert.
  *
  * Nothing here starts a call by itself, approves anything, or carries audio.
  */
@@ -44,7 +44,7 @@ export function requestVoiceOpen(): void {
   window.dispatchEvent(new CustomEvent(OPEN_VOICE_EVENT));
 }
 
-/** Whether a dock voice tap is waiting for a conversation to mount. */
+/** Whether a menu voice tap is waiting for a conversation to mount. */
 export function hasPendingVoice(): boolean {
   try {
     return window.sessionStorage.getItem(PENDING_KEY) === "1";
@@ -53,7 +53,7 @@ export function hasPendingVoice(): boolean {
   }
 }
 
-/** True once, for the conversation that mounts after a dock voice tap. */
+/** True once, for the conversation that mounts after a menu voice tap. */
 export function consumePendingVoice(): boolean {
   try {
     const pending = window.sessionStorage.getItem(PENDING_KEY) === "1";
@@ -64,7 +64,7 @@ export function consumePendingVoice(): boolean {
   }
 }
 
-/** The conversation reports its real voice state for the dock ring. */
+/** The conversation reports its real voice state for any surface that shows it. */
 export function publishVoicePresence(presence: VoicePresence): void {
   current = presence;
   window.dispatchEvent(

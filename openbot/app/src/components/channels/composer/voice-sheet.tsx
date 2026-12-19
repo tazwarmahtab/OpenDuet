@@ -1,14 +1,31 @@
 import { Dialog as DialogPrimitive } from "@base-ui/react/dialog";
 import { IconKeyboard } from "@tabler/icons-react";
 import { useRef } from "react";
-import { PhotorealAvatar } from "@/components/agents/abstract-avatar";
+import {
+  type AvatarState,
+  PhotorealAvatar,
+} from "@/components/agents/abstract-avatar";
 import { DuetIcon } from "@/components/duet/icons";
-import type { MicOrbState } from "@/components/duet/mic-orb";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import type { useDictation } from "./use-dictation";
 
 type Dictation = ReturnType<typeof useDictation>;
+
+/**
+ * The character's state for a dictation phase. An error is `concerned`, never
+ * idle: the sheet is showing a real failure and a retry, and the character
+ * must not rest as if nothing happened.
+ */
+export function voiceSheetAvatarState(
+  phase: Dictation["state"]["phase"],
+): AvatarState {
+  return phase === "transcribing"
+    ? "thinking"
+    : phase === "error"
+      ? "concerned"
+      : "listening";
+}
 
 /** The two round controls either side of Send: the same frosted glass as the chrome under the sheet. */
 const SIDE_CONTROL =
@@ -38,12 +55,7 @@ export function VoiceSheet({
   const { state, session } = dictation;
   const popup = useRef<HTMLDivElement>(null);
   const recording = state.phase === "recording";
-  const orb: MicOrbState =
-    state.phase === "transcribing"
-      ? "thinking"
-      : state.phase === "error"
-        ? "idle"
-        : "listening";
+  const avatarState = voiceSheetAvatarState(state.phase);
   return (
     <DialogPrimitive.Root
       disablePointerDismissal
@@ -68,19 +80,18 @@ export function VoiceSheet({
             <div className="flex flex-1 flex-col items-center justify-center py-6 text-center">
               <span
                 aria-label={
-                  orb === "listening"
+                  avatarState === "listening"
                     ? "Loy is listening"
-                    : orb === "thinking"
+                    : avatarState === "thinking"
                       ? "Loy is thinking"
-                      : "Loy"
+                      : avatarState === "concerned"
+                        ? "Loy hit a problem"
+                        : "Loy"
                 }
-                className={cn(
-                  "relative grid place-items-center rounded-full border-4 border-amber-500/60 p-1",
-                  orb !== "idle" && "animate-pulse motion-reduce:animate-none",
-                )}
+                className="relative grid place-items-center"
                 role="img"
               >
-                <PhotorealAvatar size={124} />
+                <PhotorealAvatar size={124} state={avatarState} />
               </span>
               <DialogPrimitive.Title className="type-big mt-14 max-w-[300px] text-balance font-semibold">
                 Say everything you need to do

@@ -27,13 +27,13 @@ import {
   useChatStep,
   useReportChatPresence,
 } from "@/components/shell/chat-presence";
-import { LoyDock } from "@/components/shell/loy-dock";
+import { ShellHeader } from "@/components/shell/header";
 import type { ApprovalRequest } from "@/lib/approvals";
 import { authKeys } from "@/lib/auth/queries";
 import { settleReactWork } from "./settle-react-work";
 
 /**
- * The pill above the Loy dock says what the Bot is doing right now: the step it is running, or
+ * The pill under the header's orb says what the Bot is doing right now: the step it is running, or
  * that it is thinking, and nothing once the turn is over or Chat is gone.
  */
 
@@ -234,10 +234,10 @@ describe("the step the pill names", () => {
 });
 
 /**
- * The dock under whatever `show` puts over it, in one router for the whole test, so swapping
+ * The header over whatever `show` puts under it, in one router for the whole test, so swapping
  * Chat for another screen changes that and nothing else.
  */
-function renderHeader(first: ReactNode) {
+function renderHeader(first: ReactNode, floating = true) {
   let show: (screen: ReactNode) => void = () => {};
   function Screen() {
     const [screen, setScreen] = useState(first);
@@ -258,7 +258,7 @@ function renderHeader(first: ReactNode) {
     routeTree: createRootRoute({
       component: () => (
         <ChatPresenceProvider>
-          <LoyDock onNewChannel={() => {}} />
+          <ShellHeader floating={floating} menuOpen={false} onMenu={() => {}} />
           <Screen />
         </ChatPresenceProvider>
       ),
@@ -276,11 +276,12 @@ function renderHeader(first: ReactNode) {
   return {
     view,
     show: (screen: ReactNode) => act(() => show(screen)),
-    pill: () => view.container.querySelector("[aria-live='polite']"),
+    pill: () =>
+      view.container.querySelector("[aria-live='polite'] [data-shown]"),
   };
 }
 
-/** Chat's conversation, drawn over the dock as the Chat tab draws it. */
+/** Chat's conversation, drawn under the header as the Chat tab draws it. */
 function Chat({
   busy = false,
   messages,
@@ -305,32 +306,45 @@ const ANSWERED = [
   ...called("s", SEARCH, '"Results"'),
 ];
 
-describe("the pill above the dock", () => {
-  test("names the running step while the Bot works, and is gone when the turn ends", async () => {
+describe("the pill under the orb", () => {
+  test("names the running step while the Bot works, and fades out when the turn ends", async () => {
     const { view, show, pill } = renderHeader(<Chat busy messages={RUNNING} />);
-    await view.findByRole("button", { name: /navigation/ });
+    await view.findByRole("link", { name: /chat$/ });
     expect(pill()?.textContent).toBe("Searching the web");
+    expect(pill()?.getAttribute("data-shown")).toBe("true");
+    expect(pill()?.getAttribute("aria-hidden")).toBeNull();
 
     show(<Chat busy messages={ANSWERED} />);
     expect(pill()?.textContent).toBe(THINKING);
 
+    // It keeps its last words while it fades, hidden from screen readers.
     show(<Chat messages={ANSWERED} />);
-    expect(pill()).toBeNull();
+    expect(pill()?.getAttribute("data-shown")).toBe("false");
+    expect(pill()?.getAttribute("aria-hidden")).toBe("true");
+    expect(pill()?.textContent).toBe(THINKING);
   });
 
-  test("rests absent with nobody reporting", async () => {
+  test("rests hidden with nobody reporting, inside a live region that is already there", async () => {
     const { view, pill } = renderHeader(null);
-    await view.findByRole("button", { name: /navigation/ });
-    expect(pill()).toBeNull();
+    await view.findByRole("link", { name: /chat$/ });
+    expect(view.container.querySelector("[aria-live='polite']")).not.toBeNull();
+    expect(pill()?.getAttribute("data-shown")).toBe("false");
+    expect(pill()?.textContent).toBe("");
   });
 
   test("is gone with Chat, mid-turn included", async () => {
     const { view, show, pill } = renderHeader(<Chat busy messages={RUNNING} />);
-    await view.findByRole("button", { name: /navigation/ });
-    expect(pill()?.textContent).toBe("Searching the web");
+    await view.findByRole("link", { name: /chat$/ });
+    expect(pill()?.getAttribute("data-shown")).toBe("true");
 
     show(null);
-    expect(pill()).toBeNull();
+    expect(pill()?.getAttribute("data-shown")).toBe("false");
+  });
+
+  test("is only on the floating header", async () => {
+    const { view } = renderHeader(<Chat busy messages={RUNNING} />, false);
+    await view.findByRole("link", { name: /chat$/ });
+    expect(view.container.querySelector("[aria-live='polite']")).toBeNull();
   });
 });
 

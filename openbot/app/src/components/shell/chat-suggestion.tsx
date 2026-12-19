@@ -19,7 +19,7 @@ import { SuggestionCard } from "./suggestion-card";
 export const STARTED_MS = 4000;
 
 /**
- * "Started. <Bot> is on it.", said for a moment after a suggestion is started. A pill of the dock's
+ * "Started. <Bot> is on it.", said for a moment after a suggestion is started. A pill of the shell's
  * glass, like the status under the header's orb, so it reads over whatever scrolls under it. Chat
  * shows it above the composer and Tasks above the tab bar: where the eye already is, never at the
  * foot of a list.
@@ -48,7 +48,7 @@ type ChatBot = { id: string; name: string };
 
 type ChatSuggestions = {
   bot: ChatBot;
-  /** Suggestions a check-in already put in the thread as cards, so the dock does not draw them twice. */
+  /** Suggestions a check-in already put in the thread as cards, so the shell does not draw them twice. */
   inThread: ReadonlySet<string>;
   /** A card in the thread says which suggestion it shows; the returned function takes it back. */
   showInThread: (id: string) => () => void;
